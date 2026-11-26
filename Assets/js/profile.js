@@ -121,13 +121,21 @@ export function renderProfileForm() {
     'No edits yet';
   const editorGreeting = renderEditorGreeting(profileData, lastEditMessage);
 
+  // Read auto-save preference up front so the greeting button renders in the
+  // correct state (no gray→blue flash on load).
+  const autoSaveOn = localStorage.getItem(AUTO_SAVE_STORAGE_KEY) === 'true';
+  const autoSaveButtonClasses = autoSaveOn
+    ? 'bg-blue-600 hover:bg-blue-700'
+    : 'bg-gray-700 hover:bg-gray-600';
+  const autoSaveButtonLabel = autoSaveOn ? 'Auto-save: On' : 'Auto-save: Off';
+
   DOM.profileEditor.innerHTML = `
     <style>
       #profileEditor { background: transparent !important; padding: 0 !important; border: none !important; box-shadow: none !important; }
       .handle { touch-action: none; }
     </style>
 
-    <form id="profileForm" class="dashboard-view-shell flex flex-col space-y-4 md:space-y-6">
+    <form id="profileForm" class="dashboard-view-shell flex flex-col space-y-4 md:space-y-6" novalidate>
       <div class="editor-greeting flex flex-wrap items-center justify-between gap-4">
         <div class="min-w-0 flex-1">
           <p class="text-xs uppercase tracking-wider text-blue-100/80 mb-1">Welcome back</p>
@@ -135,9 +143,9 @@ export function renderProfileForm() {
           <p class="profile-editor-message text-sm md:text-base text-blue-50/90 mt-2 max-w-2xl"><span class="hidden sm:inline">${editorGreeting.message}</span><span class="sm:hidden">Update your card and style.</span></p>
           <p class="profile-last-edit text-[11px] text-blue-100/70 mt-3">${lastEditMessage}</p>
         </div>
-        <button type="button" id="autoSaveToggle" class="editor-greeting-action text-xs md:text-sm px-3 py-1.5 md:px-4 md:py-2 rounded-lg transition-all flex items-center gap-2">
+        <button type="button" id="autoSaveToggle" class="editor-greeting-action text-xs md:text-sm px-3 py-1.5 md:px-4 md:py-2 rounded-lg transition-all flex items-center gap-2 ${autoSaveButtonClasses}">
           <i class="fas fa-clock"></i>
-          <span>Auto-save: Off</span>
+          <span>${autoSaveButtonLabel}</span>
         </button>
       </div>
 
@@ -179,8 +187,8 @@ export function renderProfileForm() {
               </button>
             </div>
           </div>
-          <div id="livePreviewContainer" class="w-full h-[730px] min-h-0 max-h-none rounded-xl overflow-y-auto overflow-x-hidden overscroll-contain shadow-lg bg-gray-800 pointer-events-auto border border-gray-600/50"></div>
-          <p class="profile-preview-caption text-xs text-center text-gray-500 mt-2 italic">Matches the public view exactly</p><hr>
+          <div id="livePreviewContainer" class="w-full h-[min(730px,80vh)] min-h-0 max-h-none rounded-xl overflow-y-auto overflow-x-hidden overscroll-contain shadow-lg bg-gray-800 pointer-events-auto border border-gray-600/50"></div>
+          <p class="profile-preview-caption text-xs text-center text-gray-500 mt-2 italic">Preview of your public card</p><hr>
         </div>
       </div>
     </form>
@@ -240,7 +248,7 @@ function renderPersonalInfoSection(profileData) {
       </div>
       <div>
         <label for="taglineInput" class="block text-xs md:text-sm text-gray-300 mb-1">Tagline</label>
-        <textarea id="taglineInput" type="text" name="tagline" value="${escapeHtml(profileData.tagline) || ''}" maxlength="120" class="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none transition-colors"></textarea>
+        <textarea id="taglineInput" type="text" name="tagline" maxlength="120" class="w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 focus:border-blue-500 focus:outline-none transition-colors">${escapeHtml(profileData.tagline) || ''}</textarea>
         <p class="text-xs text-gray-400 mt-1 text-right"><span id="taglineCounter">${120 - taglineLength}</span>/120 characters left</p>
       </div>
       <div>
@@ -264,6 +272,7 @@ function renderStyleControlsSection(profileData) {
   const color2 = styleConfig.color2 || '#1d4ed8';
   const color3 = styleConfig.color3 || '#0f172a';
   const direction = styleConfig.direction || '135deg';
+  const selectedTemplate = styleConfig.template || 'classic';
 
   // Theme comes from the url('...')/theme style string.
   let currentTheme = 'dark';
@@ -282,11 +291,11 @@ function renderStyleControlsSection(profileData) {
       <h3 class="style-surface-heading">Layout &amp; theme</h3>
       <div class="mb-5">
         <label class="block text-xs md:text-sm text-gray-300 mb-2">Card Layout</label>
-        <input type="hidden" id="templateSelect" value="${escapeHtml(styleConfig.template || 'classic')}">
+        <input type="hidden" id="templateSelect" value="${escapeHtml(selectedTemplate)}">
         <div class="grid grid-cols-4 gap-2" id="templateGrid">
           ${TEMPLATE_META.map(t => `
             <button type="button" data-template="${t.id}"
-              class="template-tile flex flex-col items-center justify-center gap-1 p-2 rounded-lg border transition-all ${styleConfig.template === t.id ? 'border-blue-500 bg-blue-500/10' : 'border-gray-600 bg-gray-700 hover:border-blue-400'}">
+              class="template-tile flex flex-col items-center justify-center gap-1 p-2 rounded-lg border transition-all ${selectedTemplate === t.id ? 'border-blue-500 bg-blue-500/10' : 'border-gray-600 bg-gray-700 hover:border-blue-400'}">
               <span class="template-tile-glyph text-lg text-gray-200">${t.glyph}</span>
               <span class="template-tile-label text-[10px] text-gray-300">${t.label}</span>
             </button>
@@ -317,15 +326,14 @@ function renderStyleControlsSection(profileData) {
     <section class="style-settings-surface style-glass-surface" aria-label="Glass and blur">
       <h3 class="style-surface-heading">Glass &amp; blur</h3>
       <div class="style-control-group blur-control mb-0">
-        <p class="style-control-heading style-glass-legacy-heading block text-xs md:text-sm text-gray-300 mb-2">Glass &amp; Blur</p>
-      <div class="space-y-3">
-        ${renderStyleSlider('cardBlur', 'Card blur', 0, 40, styleConfig.cardBlur, 'px', 20)}
-        ${renderStyleSlider('cardOpacity', 'Card opacity', 10, 100, styleConfig.cardOpacity, '%', 85)}
-        <div id="bgBlurRow" class="${gradientEnabled ? 'hidden' : ''}">
-          ${renderStyleSlider('bgBlur', 'Background blur', 0, 20, styleConfig.bgBlur, 'px', 0)}
+        <div class="space-y-3">
+          ${renderStyleSlider('cardBlur', 'Card blur', 0, 40, styleConfig.cardBlur, 'px', 20)}
+          ${renderStyleSlider('cardOpacity', 'Card opacity', 10, 100, styleConfig.cardOpacity, '%', 85)}
+          <div id="bgBlurRow" class="${gradientEnabled ? 'hidden' : ''}">
+            ${renderStyleSlider('bgBlur', 'Background blur', 0, 20, styleConfig.bgBlur, 'px', 0)}
+          </div>
         </div>
-      </div>
-      <p class="style-control-hint text-xs text-gray-400 mt-2"><span class="hidden sm:inline">Auto uses the layout's default look. Card blur 0 makes the card fully sharp.</span><span class="sm:hidden">Auto uses layout defaults. Blur 0 is sharp.</span></p>
+        <p class="style-control-hint text-xs text-gray-400 mt-2"><span class="hidden sm:inline">Auto uses the layout's default look. Card blur 0 makes the card fully sharp.</span><span class="sm:hidden">Auto uses layout defaults. Blur 0 is sharp.</span></p>
       </div>
     </section>
 
@@ -428,7 +436,7 @@ function renderStyleSlider(id, label, min, max, value, unit, fallback) {
   const unset = value === null || value === undefined;
   return `<div class="style-slider-row flex items-center gap-3">
     <label for="${id}" class="style-slider-label w-32 shrink-0 text-xs text-gray-300">${label}</label>
-    <input id="${id}" type="range" min="${min}" max="${max}" step="1" value="${unset ? fallback : value}" data-unit="${unit}" ${unset ? 'data-unset="1"' : ''} class="style-slider-input flex-1 min-w-0">
+    <input id="${id}" type="range" min="${min}" max="${max}" step="1" value="${unset ? fallback : value}" data-unit="${unit}" data-fallback="${fallback}" ${unset ? 'data-unset="1"' : ''} class="style-slider-input flex-1 min-w-0">
     <output id="${id}Out" class="style-slider-output w-12 text-right text-xs text-gray-400">${unset ? 'Auto' : value + unit}</output>
     <button type="button" data-auto="${id}" class="style-slider-auto text-xs text-gray-400 hover:text-white underline">Auto</button>
   </div>`;
@@ -742,6 +750,9 @@ export function renderSettingsSection() {
 
   document.getElementById('settingsAutoSave')?.addEventListener('change', (event) => {
     localStorage.setItem(AUTO_SAVE_STORAGE_KEY, JSON.stringify(event.target.checked));
+    // Keep the profile form's toggle in sync if it's still in the DOM.
+    const toggle = document.getElementById('autoSaveToggle');
+    if (toggle) toggleAutoSave(event.target.checked);
   });
   document.getElementById('emailUpdatesToggle')?.addEventListener('change', updateEmailPreference);
   document.getElementById('settingsAppTheme')?.addEventListener('change', (event) => {
@@ -794,6 +805,7 @@ export function renderQRCodeSection() {
   const qrData = profileId
     ? `https://card.tccards.tn/id_${profileId}`
     : (profileLink ? `https://card.tccards.tn/@${profileLink.replace(/^@/, '')}` : '');
+  const hasQrData = Boolean(qrData);
 
   DOM.profileEditor.innerHTML = `
     <div class="dashboard-view-shell qr-studio flex flex-col lg:flex-row gap-8">
@@ -841,7 +853,7 @@ export function renderQRCodeSection() {
         </div>
       </div>
       <div class="qr-preview-panel w-full lg:w-[450px] shrink-0 flex flex-col items-center justify-start rounded-xl border border-gray-700 bg-gray-800/70 p-6">
-        <div id="qrCodeContainer" class="w-full flex justify-center bg-white rounded-xl p-4 shadow-lg"></div>
+        <div id="qrCodeContainer" class="w-full flex justify-center rounded-xl p-4 ${hasQrData ? 'bg-white shadow-lg' : ''}"></div>
         <div class="mt-4 text-center"><p class="text-xs text-gray-400">Scan this code to open your profile directly</p></div>
       </div>
     </div>
@@ -881,7 +893,12 @@ function setupQRCodeListeners(url) {
 
   const renderQR = () => {
     const target = getQrTarget();
-    if (!target) { container.innerHTML = `<p class="text-yellow-400 text-sm">Save your profile first to generate a QR code.</p>`; return; }
+    if (!target) {
+      container.classList.remove('bg-white', 'shadow-lg');
+      container.innerHTML = `<p class="text-yellow-400 text-sm text-center py-6">Save your profile first to generate a QR code.</p>`;
+      return;
+    }
+    container.classList.add('bg-white', 'shadow-lg');
     if (qrCodeInstance) { container.innerHTML = ''; qrCodeInstance = null; }
     qrCodeInstance = new QRStyling(getOptions());
     qrCodeInstance.append(container);
@@ -948,7 +965,12 @@ export function initializeForm() {
   addUnsavedChangesListener();
   setupLivePreviewEvents();
   setupPreviewHistory();
-  initDraggableLinks(document.getElementById('socialLinksContainer'), markUnsavedChanges);
+  
+  initDraggableLinks(document.getElementById('socialLinksContainer'), () => {
+    markUnsavedChanges();
+    updateLivePreview();
+  });
+  
   setupPresetGradients();
   restoreAutoSavePreference();
   startStatusRefreshLoop();
@@ -1080,6 +1102,9 @@ function setupBackgroundStyleEvents() {
     });
     document.querySelector(`[data-auto="${id}"]`)?.addEventListener('click', () => {
       slider.dataset.unset = '1';
+      // Keep the thumb position consistent with the "Auto" label so the
+      // control doesn't visually lie about its value.
+      if (slider.dataset.fallback !== undefined) slider.value = slider.dataset.fallback;
       if (out) out.textContent = 'Auto';
       syncAll();
     });
@@ -1162,20 +1187,37 @@ function updateBackgroundImagePreview() {
     validUrl = parsed.protocol === 'http:' || parsed.protocol === 'https:';
   } catch (_) {}
 
-  image.hidden = !validUrl;
-  image.classList.toggle('hidden', !validUrl);
-  placeholder.hidden = validUrl;
-  placeholder.classList.toggle('hidden', validUrl);
-  image.onerror = () => {
-    if (input.value.trim() !== url) return;
+  const showPlaceholder = () => {
     image.hidden = true;
     image.classList.add('hidden');
     placeholder.hidden = false;
     placeholder.classList.remove('hidden');
-    if (status) status.textContent = 'Preview unavailable';
   };
-  if (validUrl && image.src !== url) image.src = url;
-  if (!validUrl) image.removeAttribute('src');
+  const showImage = () => {
+    image.hidden = false;
+    image.classList.remove('hidden');
+    placeholder.hidden = true;
+    placeholder.classList.add('hidden');
+  };
+
+  // Start hidden on a new URL so a broken image can't flash before onerror.
+  image.onerror = () => {
+    showPlaceholder();
+    if (status && input.value.trim() === url) status.textContent = 'Preview unavailable';
+  };
+  image.onload = () => {
+    if (input.value.trim() === url) showImage();
+  };
+
+  if (!validUrl) {
+    image.removeAttribute('src');
+    showPlaceholder();
+  } else if (image.getAttribute('src') !== url) {
+    image.hidden = true;
+    image.classList.add('hidden');
+    image.src = url;
+  }
+
   if (status) status.textContent = validUrl ? 'Background image set' : 'No background image';
   if (uploadLabel) uploadLabel.textContent = validUrl ? ' Replace' : ' Upload';
 }
@@ -1193,12 +1235,12 @@ function toggleAutoSave(forceState = null) {
   if (!autoSaveBtn || !span) return;
   if (autoSaveEnabled) {
     autoSaveBtn.classList.remove('bg-gray-700', 'hover:bg-gray-600');
-            autoSaveBtn.classList.add('bg-blue-600', 'hover:bg-blue-700');
+    autoSaveBtn.classList.add('bg-blue-600', 'hover:bg-blue-700');
     span.textContent = 'Auto-save: On';
     showSaveStatus('Auto-save enabled', 'text-blue-400');
     triggerAutoSave();
   } else {
-            autoSaveBtn.classList.remove('bg-blue-600', 'hover:bg-blue-700');
+    autoSaveBtn.classList.remove('bg-blue-600', 'hover:bg-blue-700');
     autoSaveBtn.classList.add('bg-gray-700', 'hover:bg-gray-600');
     span.textContent = 'Auto-save: Off';
     showSaveStatus('Auto-save disabled', 'text-gray-300');
@@ -1208,9 +1250,16 @@ function toggleAutoSave(forceState = null) {
 function restoreAutoSavePreference() {
   try {
     const stored = localStorage.getItem(AUTO_SAVE_STORAGE_KEY);
-    if (stored === null) return;
+    if (stored === null) {
+      // No saved preference: force the "Off" styling so the button has a
+      // proper background instead of looking like plain text.
+      toggleAutoSave(false);
+      return;
+    }
     toggleAutoSave(JSON.parse(stored));
-  } catch (_) {}
+  } catch (_) {
+    toggleAutoSave(false);
+  }
 }
 
 function startStatusRefreshLoop() {

@@ -7,7 +7,7 @@
     <title>Profile Editor | tccards</title>
     <meta name="description" content="Edit your digital business card profile with tccards' intuitive interface. Customize your professional presence and share your contact information seamlessly.">
     <meta name="keywords" content="digital business card, profile editor, tccards, virtual business card, contact sharing, professional networking">
-    
+
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://edit.tccards.tn/">
@@ -36,9 +36,9 @@
     <!-- tailwindcss -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/3.3.2/tailwind.min.css">
     <!-- qr -->
-     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/qr-code-styling@1.6.0/lib/qr-code-styling.js"></script>
-     <!-- fontawesome  -->
+    <!-- fontawesome -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         [x-cloak] {
@@ -48,26 +48,42 @@
             outline: 2px solid var(--accent-blue);
             outline-offset: 2px;
         }
-        .sidebar-link:hover {
+
+       .sidebar-link:hover {
             background-color: var(--bg-accents);
         }
         .sidebar-link.active {
             background-color: var(--bg-accents);
             border-left: 3px solid var(--accent-blue);
         }
-        .profile-container {
-            height: calc(100vh - 3rem);
+
+        /* FIX: Prevent sticky hover/focus states on mobile tabs */
+        .mobile-bottom-tab:focus,
+        .mobile-bottom-tab:hover {
+            outline: none !important;
+            background-color: transparent !important; /* Overrides hover if applied */
+        }
+
+        /* Force the .active class to be the ONLY thing that highlights it */
+        .mobile-bottom-tab.active {
+            background-color: var(--bg-accents) !important; 
+            color: var(--accent-blue) !important;
+        }
+        
+        @media (max-width: 1023px) {
+            #app-sidebar {
+                display: none !important;
+            }
         }
         @media (max-width: 1023px) {
-            .sidebar {
-                transform: translateX(-100%);
-                transition: transform 0.3s ease-in-out;
+            #app-sidebar {
+                display: none !important;
             }
-            .sidebar.open {
-                transform: translateX(0);
-            }
-            .main-content {
-                margin-left: 0;
+        }
+        @media (min-width: 1024px) {
+            #mobileHeader,
+            #mobileBottomNav {
+                display: none !important;
             }
         }
     </style>
@@ -198,31 +214,32 @@
 
     <!-- Dashboard Layout -->
     <div id="dashboard" class="hidden">
-        <!-- Mobile Header -->
-        <div class="lg:hidden relative bg-gray-800 p-4 border-b border-gray-700 z-20 flex justify-between items-center">
-            <button id="mobileMenuToggle" class="text-gray-300 hover:text-white z-30">
-                <i class="fas fa-bars text-xl"></i>
-            </button>
-            <div class="absolute left-0 right-0 flex justify-center pointer-events-none">
-                <a href="index.html" class="flex items-center space-x-2 pointer-events-auto">
-                    <img src="https://tccards.tn/Assets/150.png" class="w-8 h-8" alt="Logo">
-                    <span class="text-lg font-semibold text-blue-600">tccards</span>
-                </a>
-            </div>
+        <!--
+            Mobile header: branding only.
+            No hamburger — the bottom tab bar is the only mobile navigation.
+            Hidden on desktop via the media query in <head>.
+        -->
+        <div id="mobileHeader" class="relative bg-gray-800 p-4 border-b border-gray-700 z-20 flex justify-center items-center">
+            <a href="index.html" class="flex items-center space-x-2">
+                <img src="https://tccards.tn/Assets/150.png" class="w-8 h-8" alt="Logo">
+                <span class="text-lg font-semibold text-blue-600">tccards</span>
+            </a>
         </div>
 
-        <div id="mobileSidebarBackdrop" class="sidebar-backdrop hidden fixed inset-0 bg-black/50 z-40 lg:hidden" aria-hidden="true"></div>
-
-        <!-- Sidebar -->
-        <div class="sidebar fixed top-16 lg:top-0 left-0 h-[calc(100%-4rem)] lg:h-full w-64 bg-gray-800 border-r border-gray-700 z-50 lg:translate-x-0" aria-label="Dashboard navigation">
-            <div class="p-4 border-b border-gray-700 lg:flex hidden">
+        <!--
+            Sidebar: desktop only.
+            Hidden at < 1024px via the media query in <head>.
+            No drawer, no backdrop, no translate hacks — display:none does the job.
+        -->
+        <div id="app-sidebar" class="sidebar fixed top-0 left-0 h-full w-64 bg-gray-800 border-r border-gray-700 z-50" aria-label="Dashboard navigation">
+            <div class="p-4 border-b border-gray-700 flex">
                 <a href="index.html" class="flex items-center space-x-2">
                     <img src="https://tccards.tn/Assets/150.png" class="w-10 h-10" alt="Logo">
                     <span class="text-xl font-semibold text-blue-600">tccards</span>
                 </a>
             </div>
-            
-            <div class="p-4 mt-4 lg:mt-0">
+
+            <div class="p-4 mt-0">
                 <div class="flex items-center space-x-3 mb-6">
                     <img id="sidebarProfilePic" src="https://tccards.tn/Assets/150.png" class="w-12 h-12 rounded-full object-cover">
                     <div>
@@ -230,7 +247,7 @@
                         <p class="text-xs text-gray-400">Profile Editor</p>
                     </div>
                 </div>
-                
+
                 <nav class="space-y-1">
                     <a href="#" id="sidebarProfileLink" class="sidebar-link active flex items-center space-x-3 px-4 py-3 text-gray-200 rounded-lg transition-colors">
                         <i class="fas fa-user-circle text-blue-600"></i>
@@ -244,10 +261,6 @@
                     <a href="#" id="sidebarAnalyticsLink" class="sidebar-link flex items-center space-x-3 px-4 py-3 text-gray-400 rounded-lg transition-colors relative group">
                         <i class="analytics-nav-icon fas fa-chart-line text-gray-500"></i>
                         <span>Analytics</span>
-                        <span data-analytics-badge class="absolute right-4 text-xs bg-gray-700 text-gray-300 px-2 py-1 rounded">Standard</span>
-                        <div data-analytics-tooltip class="absolute hidden group-hover:block group-focus-within:block -top-2 left-full ml-2 p-2 bg-gray-700 text-sm text-gray-300 rounded shadow-lg whitespace-nowrap">
-                            Upgrade to standard to access analytics
-                        </div>
                     </a>
                     <a href="#" id="sidebarSettingsLink" class="sidebar-link flex items-center space-x-3 px-4 py-3 text-gray-400 rounded-lg transition-colors relative group">
                         <i class="fas fa-cog text-blue-500"></i>
@@ -255,7 +268,7 @@
                     </a>
                 </nav>
             </div>
-            
+
             <div class="absolute bottom-0 left-0 right-0 p-4 border-t border-gray-700">
                 <button id="logoutBtnSidebar" class="w-full flex items-center space-x-3 px-4 py-3 text-gray-200 hover:text-red-400 rounded-lg transition-colors">
                     <i class="fas fa-sign-out-alt"></i>
@@ -272,7 +285,11 @@
             </div>
         </div>
 
-        <nav id="mobileBottomNav" class="mobile-bottom-nav lg:hidden" aria-label="Main navigation">
+        <!--
+            Mobile bottom tab bar: phones only.
+            Hidden at >= 1024px via the media query in <head>.
+        -->
+        <nav id="mobileBottomNav" class="mobile-bottom-nav" aria-label="Main navigation">
             <button type="button" class="mobile-bottom-tab active" data-mobile-nav-target="sidebarProfileLink" aria-label="Profile" aria-current="page">
                 <i class="fas fa-user-circle" aria-hidden="true"></i><span>Profile</span>
             </button>
@@ -287,56 +304,11 @@
             </button>
         </nav>
     </div>
+
     <!-- JavaScript -->
     <script type="module" src="Assets/js/main.js"></script>
-    
+
     <!-- Moved SortableJS here to ensure it loads before the module runs -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/SortableJS/1.15.0/Sortable.min.js"></script>
-
-    <script>
-        // Mobile menu toggle functionality
-        document.addEventListener('DOMContentLoaded', function() {
-            const mobileMenuToggle = document.getElementById('mobileMenuToggle');
-            const sidebar = document.querySelector('.sidebar');
-            const sidebarBackdrop = document.getElementById('mobileSidebarBackdrop');
-
-            const closeSidebar = function() {
-                sidebar?.classList.remove('open');
-                sidebarBackdrop?.classList.add('hidden');
-                const icon = mobileMenuToggle?.querySelector('i');
-                icon?.classList.remove('fa-times');
-                icon?.classList.add('fa-bars');
-            };
-            
-            mobileMenuToggle?.addEventListener('click', function() {
-                sidebar.classList.toggle('open');
-                sidebarBackdrop?.classList.toggle('hidden', !sidebar.classList.contains('open'));
-                
-                // Update the menu icon based on state
-                const icon = mobileMenuToggle.querySelector('i');
-                if (sidebar.classList.contains('open')) {
-                    icon.classList.remove('fa-bars');
-                    icon.classList.add('fa-times');
-                } else {
-                    icon.classList.remove('fa-times');
-                    icon.classList.add('fa-bars');
-                }
-            });
-
-            sidebarBackdrop?.addEventListener('click', closeSidebar);
-            document.addEventListener('keydown', function(event) {
-                if (event.key === 'Escape') closeSidebar();
-            });
-            
-            // Close sidebar when clicking on a link (for mobile)
-            document.querySelectorAll('.sidebar-link').forEach(link => {
-                link.addEventListener('click', function() {
-                    if (window.innerWidth < 1024) {
-                        closeSidebar();
-                    }
-                });
-            });
-        });
-    </script>
 </body>
 </html>

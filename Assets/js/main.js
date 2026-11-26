@@ -62,30 +62,33 @@ function setupEventListeners() {
   
   // Back to email
   DOM.backToEmailBtn.addEventListener('click', () => {
-    DOM.emailForm.classList.remove('hidden');
-    DOM.otpForm.classList.add('hidden');
-    document.querySelectorAll('.otp-inputs input').forEach(i => {
-      i.value = '';
-      i.disabled = false;
-    });
-
-    // Reset OTP button state immediately
+    // Reset countdown / Send-OTP button first
     clearInterval(window.countdownInterval);
     DOM.requestOtpBtn.disabled = false;
     DOM.requestOtpBtn.classList.remove('opacity-75', 'cursor-not-allowed');
     DOM.requestOtpBtn.innerHTML = `<i class="fas fa-paper-plane"></i> Send OTP`;
 
-    DOM.otpForm.classList.add('opacity-0');
-    setTimeout(() => {
-      DOM.otpForm.classList.add('hidden');
-      DOM.emailForm.classList.remove('hidden', 'h-0', 'overflow-hidden', 'opacity-0');
-      DOM.otpEmailDisplay.textContent = '';
+    // Reset OTP inputs
+    document.querySelectorAll('.otp-inputs input').forEach(i => {
+      i.value = '';
+      i.disabled = false;
+      i.classList.remove('verified', 'verifying', 'shake', 'border-red-500', 'border-green-500', 'cursor-not-allowed');
+    });
+    DOM.otpEmailDisplay.textContent = '';
 
-      setTimeout(() => {
+    // Instant swap (no 300ms overlap, no h-0 padding gap).
+    // Fade the email form back in via double-rAF.
+    DOM.otpForm.classList.add('hidden');
+    DOM.otpForm.classList.remove('opacity-0');
+    DOM.emailForm.classList.remove('hidden', 'h-0', 'overflow-hidden');
+    DOM.emailForm.classList.add('opacity-0');
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
         DOM.emailForm.classList.remove('opacity-0');
         DOM.loginEmail?.focus();
-      }, 50);
-    }, 300);
+      });
+    });
   });
 
   // Enter key submits email form
@@ -105,7 +108,8 @@ function openUnsubscribeSettingsIfRequested() {
   window.history.replaceState({}, document.title, window.location.pathname);
 }
 
-// NEW: Handles switching between Profile and QR Code tabs
+// Handles switching between Profile, QR Code, Analytics and Settings tabs.
+// Also drives the mobile bottom tab bar via data-mobile-nav-target.
 function setupSidebarNavigation() {
   const profileLink = document.getElementById('sidebarProfileLink');
   const qrLink = document.getElementById('sidebarQRCodeLink');
@@ -120,12 +124,21 @@ function setupSidebarNavigation() {
       link.classList.toggle('text-gray-400', !isActive);
       if (isActive) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
+      
+      // FIX: Force remove focus/hover state so it doesn't stick on mobile
+      if (isActive) link.blur(); 
     });
+    
     document.querySelectorAll('.mobile-bottom-tab').forEach((tab) => {
       const isActive = tab.dataset.mobileNavTarget === activeLink?.id;
       tab.classList.toggle('active', isActive);
-      if (isActive) tab.setAttribute('aria-current', 'page');
-      else tab.removeAttribute('aria-current');
+      if (isActive) {
+        tab.setAttribute('aria-current', 'page');
+        // FIX: Force remove focus/hover state
+        tab.blur();
+      } else {
+        tab.removeAttribute('aria-current');
+      }
     });
   };
 

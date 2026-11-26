@@ -339,9 +339,6 @@ body.app-theme-light #dashboard .sidebar .sidebar-link.analytics-available:not(.
   color: #26313d !important;
 }
 
-body.app-theme-light #dashboard .sidebar .analytics-available .analytics-nav-icon {
-  color: #2563eb !important;
-}
 
 /* ========================================================================== 
    Vercel-inspired design tokens
@@ -596,9 +593,6 @@ body.app-theme-dark #dashboard .sidebar .sidebar-link.analytics-available:not(.a
   color: #e5e7eb !important;
 }
 
-body.app-theme-dark #dashboard .sidebar .analytics-available .analytics-nav-icon {
-  color: #60a5fa !important;
-}
 
 [data-analytics-tooltip][hidden] {
   display: none !important;
@@ -993,10 +987,6 @@ body.app-theme-light #dashboard .text-blue-700 {
     color: var(--text-primary);
   }
 
-  .mobile-bottom-tab.analytics-available .analytics-nav-icon {
-    color: var(--accent-success);
-  }
-
   #dashboard .main-content {
     padding-bottom: calc(76px + env(safe-area-inset-bottom)) !important;
   }
@@ -1044,17 +1034,10 @@ body.app-theme-light #dashboard .mobile-bottom-tab.analytics-available:not(.acti
   color: #26313d;
 }
 
-body.app-theme-dark #dashboard .mobile-bottom-tab.analytics-available:not(.active) {
-  color: #e5e7eb;
-}
-
 body.app-theme-light #dashboard .mobile-bottom-tab.analytics-available .analytics-nav-icon {
   color: #2563eb;
 }
 
-body.app-theme-dark #dashboard .mobile-bottom-tab.analytics-available .analytics-nav-icon {
-  color: #60a5fa;
-}
 
 @media (min-width: 768px) {
   #dashboard .main-content {

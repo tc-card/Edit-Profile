@@ -2,8 +2,6 @@ import { CONFIG, DOM, state } from './config.js';
 import { showAlert } from './utils.js';
 
 const UI_DELAYS = {
-    requestOtpTransition: 150,
-    requestOtpReveal: 20,
     verifySuccessPause: 150
 };
 
@@ -134,19 +132,21 @@ export async function requestOtp() {
         const result = await response.json();
 
         if (result.status === 'success') {
-            // Success transition with animation
-            DOM.emailForm.classList.add('opacity-0', 'h-0', 'overflow-hidden');
-            setTimeout(() => {
-                DOM.emailForm.classList.add('hidden');
-                DOM.otpForm.classList.remove('hidden');
-                DOM.otpForm.classList.add('opacity-0');
-                DOM.otpEmailDisplay.textContent = email;
-                
-                setTimeout(() => {
+            // Instant swap (no height-collapse gap or 300ms layout jump).
+            // Fade the OTP form in via double-rAF so the browser paints the
+            // hidden→shown state before we remove opacity-0.
+            DOM.emailForm.classList.add('hidden');
+            DOM.emailForm.classList.remove('opacity-0', 'h-0', 'overflow-hidden');
+            DOM.otpForm.classList.remove('hidden');
+            DOM.otpForm.classList.add('opacity-0');
+            DOM.otpEmailDisplay.textContent = email;
+
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
                     DOM.otpForm.classList.remove('opacity-0');
                     document.querySelector('.otp-inputs input')?.focus();
-                }, UI_DELAYS.requestOtpReveal);
-            }, UI_DELAYS.requestOtpTransition);
+                });
+            });
             return true;
         } else {
             // Handle specific backend errors with appropriate UI feedback
@@ -167,6 +167,7 @@ export async function requestOtp() {
         }
     }
 }
+
 // Helper function: Handle OTP request errors
 async function handleOtpRequestError(message) {
     DOM.requestOtpBtn.disabled = false;
@@ -204,6 +205,7 @@ export async function verifyOtp() {
     // Set verifying state
     setVerifyingState(true);
 
+    let success = false;
     try {
         const response = await fetch(CONFIG.googleScriptUrl, {
             method: 'POST',
@@ -216,6 +218,7 @@ export async function verifyOtp() {
         if (result.status === 'success') {
             // Success state with visual confirmation
             await handleSuccessfulVerification(result, inputs);
+            success = true;
             return true;
         } else {
             // Enhanced error handling
@@ -227,10 +230,10 @@ export async function verifyOtp() {
         await showAlert('error', 'Network Error', 'Failed to connect to server');
         return false;
     } finally {
-        setVerifyingState(false);
+        // Don't clobber the "Success! Redirecting..." state on success.
+        if (!success) setVerifyingState(false);
     }
 }
-
 
 // Helper function: Set verifying state
 function setVerifyingState(isVerifying) {
@@ -256,6 +259,11 @@ function setVerifyingState(isVerifying) {
     } else {
         DOM.verifyOtpBtn.classList.remove('opacity-75', 'cursor-not-allowed');
         DOM.verifyOtpBtn.innerHTML = 'Verify OTP';
+        // Restore focus so users can correct a failed code without clicking.
+        if (inputs.length) {
+            const target = Array.from(inputs).find(i => !i.value) || inputs[inputs.length - 1];
+            if (target && document.activeElement !== target) target.focus();
+        }
     }
 }
 
@@ -322,7 +330,6 @@ async function handleVerificationError(message, inputs) {
     }
 }
 
-
 // Check for existing valid session
 export function checkExistingSession() {
     const sessionData = localStorage.getItem('profileEditorSession');
@@ -359,14 +366,16 @@ export function logout() {
     state.profileData = null;
     
     // Reset forms and show login screen
-    DOM.emailForm.classList.remove('hidden', 'opacity-0', 'h-0');
+    DOM.emailForm.classList.remove('hidden', 'opacity-0', 'h-0', 'overflow-hidden');
     DOM.otpForm.classList.add('hidden');
+    DOM.otpForm.classList.remove('opacity-0');
     DOM.loginScreen.classList.remove('hidden');
     DOM.dashboard.classList.add('hidden');
     DOM.loginEmail.value = '';
     document.querySelectorAll('.otp-inputs input').forEach(i => {
         i.value = '';
-        i.classList.remove('verified', 'verifying', 'shake', 'border-red-500', 'border-green-500');
+        i.disabled = false;
+        i.classList.remove('verified', 'verifying', 'shake', 'border-red-500', 'border-green-500', 'cursor-not-allowed');
     });
     
     // Reset buttons

@@ -9,6 +9,8 @@ const ANALYTICS_METRICS = [
   { label: 'Copies', id: 'totalCopies', key: 'copies', icon: 'fa-copy', tone: 'text-cyan-300', note: 'Contact details copied' }
 ];
 
+const CACHE_KEY = 'tccards_analytics_cache';
+
 export function renderAnalyticsSection() {
   if (state.profileData?.plan !== 'standard') {
     DOM.profileEditor.innerHTML = `
@@ -46,8 +48,18 @@ export function renderAnalyticsSection() {
         </div>
       </header>
 
-      <div id="analyticsLoader" class="analytics-loader rounded-2xl border border-slate-700/70 bg-slate-900/70 p-5 text-sm text-slate-300" role="status" aria-live="polite"><i class="fas fa-spinner fa-spin mr-2 text-blue-300" aria-hidden="true"></i>Loading your analytics…</div>
+      <!-- Loading Skeleton -->
+      <div id="analyticsLoader" class="hidden animate-pulse space-y-5" role="status" aria-live="polite">
+        <div class="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-3">
+          ${Array(6).fill('<div class="rounded-2xl border border-slate-700/50 bg-slate-800/50 h-32"></div>').join('')}
+        </div>
+        <div class="grid grid-cols-1 gap-5 xl:grid-cols-5">
+          <div class="rounded-2xl border border-slate-700/50 bg-slate-800/50 h-80 xl:col-span-3"></div>
+          <div class="rounded-2xl border border-slate-700/50 bg-slate-800/50 h-80 xl:col-span-2"></div>
+        </div>
+      </div>
 
+      <!-- Content -->
       <div id="analyticsContent" class="hidden space-y-5">
         <div class="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-3">
           ${ANALYTICS_METRICS.map(renderMetricCard_).join('')}
@@ -59,7 +71,7 @@ export function renderAnalyticsSection() {
               <div class="flex items-center gap-4 text-xs text-slate-400"><span class="inline-flex items-center gap-1.5"><i class="h-2 w-2 rounded-full bg-sky-400"></i>Visits</span><span class="inline-flex items-center gap-1.5"><i class="h-2 w-2 rounded-full bg-emerald-400"></i>Link clicks</span></div>
             </div>
             <div id="analyticsDailyChart" class="mt-3 w-full sm:mt-5" role="img" aria-label="Daily profile visits and link clicks for the last 30 days"></div>
-            <p id="analyticsPeakDate" class="analytics-peak-caption mt-2 text-xs text-slate-400" aria-live="polite"></p>
+            <p id="analyticsPeakDate" class="analytics-peak-caption mt-2 text-xs text-slate-400 inline-flex flex-wrap items-center gap-1" aria-live="polite"></p>
           </section>
           <section class="analytics-panel rounded-2xl border border-slate-700/70 bg-slate-900/70 p-3 sm:rounded-2xl sm:p-5 md:p-6 xl:col-span-2" aria-labelledby="analyticsLinksHeading">
             <div><h3 id="analyticsLinksHeading" class="text-base font-semibold text-white">Popular links</h3><p class="mt-1 text-xs text-slate-400">Domains people clicked most</p></div>
@@ -70,8 +82,25 @@ export function renderAnalyticsSection() {
       </div>
     </section>`;
 
-  document.getElementById('refreshAnalyticsBtn')?.addEventListener('click', fetchAndRenderAnalytics_);
-  void fetchAndRenderAnalytics_();
+  document.getElementById('refreshAnalyticsBtn')?.addEventListener('click', () => {
+    sessionStorage.removeItem(CACHE_KEY);
+    void fetchAndRenderAnalytics_();
+  });
+
+  // Check Cache first
+  let cachedData = null;
+  try {
+    const raw = sessionStorage.getItem(CACHE_KEY);
+    if (raw) cachedData = JSON.parse(raw);
+  } catch (_) {}
+
+  if (cachedData) {
+    renderAnalyticsData_(cachedData);
+    document.getElementById('analyticsLoader').classList.add('hidden');
+    document.getElementById('analyticsContent').classList.remove('hidden');
+  } else {
+    void fetchAndRenderAnalytics_();
+  }
 }
 
 function renderMetricCard_(metric) {
@@ -91,8 +120,8 @@ async function fetchAndRenderAnalytics_() {
 
   try {
     if (refreshBtn) refreshBtn.disabled = true;
-    if (buttonText) buttonText.textContent = 'Loading';
-    loader.innerHTML = '<i class="fas fa-spinner fa-spin mr-2 text-blue-300" aria-hidden="true"></i>Loading your analytics…';
+    if (buttonText) buttonText.textContent = 'Refreshing';
+    
     loader.classList.remove('hidden');
     content.classList.add('hidden');
 
@@ -105,6 +134,11 @@ async function fetchAndRenderAnalytics_() {
     const result = await response.json();
     if (result.status !== 'success' || !result.data) throw new Error(result.message || 'Failed to load analytics data');
 
+    // Save to session storage
+    try {
+      sessionStorage.setItem(CACHE_KEY, JSON.stringify(result.data));
+    } catch (_) {}
+
     renderAnalyticsData_(result.data);
     loader.classList.add('hidden');
     content.classList.remove('hidden');
@@ -113,7 +147,9 @@ async function fetchAndRenderAnalytics_() {
     const message = error.message === 'SESSION_EXPIRED'
       ? 'Your session expired. Sign in again to view analytics.'
       : 'We couldn’t load your analytics. Try refreshing.';
-    loader.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-3"><p class="text-sm text-rose-300"><i class="fas fa-circle-exclamation mr-2" aria-hidden="true"></i>${message}</p><button type="button" id="retryAnalyticsBtn" class="rounded-lg border border-slate-600 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/5">Try again</button></div>`;
+      
+    loader.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-700/70 bg-slate-900/70 p-5"><p class="text-sm text-rose-300"><i class="fas fa-circle-exclamation mr-2" aria-hidden="true"></i>${message}</p><button type="button" id="retryAnalyticsBtn" class="rounded-lg border border-slate-600 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/5">Try again</button></div>`;
+    loader.classList.remove('hidden', 'animate-pulse');
     document.getElementById('retryAnalyticsBtn')?.addEventListener('click', fetchAndRenderAnalytics_);
   } finally {
     if (refreshBtn) refreshBtn.disabled = false;
@@ -241,7 +277,7 @@ function renderDailyChart_(days, format) {
     return `<g class="analytics-chart-point" data-day-index="${point.index}" data-series="${series}" role="button" tabindex="0" aria-pressed="false" aria-describedby="analyticsChartTooltip" aria-label="${escapeHtml_(title)}"><circle class="analytics-chart-hit" cx="${point.x.toFixed(1)}" cy="${point.y.toFixed(1)}" r="5" fill="#fff" fill-opacity=".01"/><circle class="analytics-chart-dot" cx="${point.x.toFixed(1)}" cy="${point.y.toFixed(1)}" r="2.8" fill="${color}"/></g>`;
   }).join('');
 
-  chart.innerHTML = `<div class="analytics-chart-stage relative w-full"><svg class="block h-36 w-full overflow-visible text-slate-400 sm:h-44" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="group" aria-label="Daily activity for the last 30 days. Focus or point to a node for details.">
+  chart.innerHTML = `<div class="analytics-chart-stage relative w-full"><svg class="block h-36 w-full overflow-visible text-slate-400 sm:h-44" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Daily activity for the last 30 days. Focus or point to a node for details.">
     <defs><linearGradient id="analyticsVisitFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#38bdf8" stop-opacity=".22"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></linearGradient></defs>
     ${guides}
     <path d="${areaFor(visitPoints)}" fill="url(#analyticsVisitFill)" />
@@ -340,7 +376,7 @@ function renderWeeklyFallback_(weeks, format) {
     return `<g class="analytics-chart-point" data-day-index="${point.index}" data-series="${series}" role="button" tabindex="0" aria-pressed="false" aria-describedby="analyticsChartTooltip" aria-label="${escapeHtml_(title)}"><circle class="analytics-chart-hit" cx="${point.x.toFixed(1)}" cy="${point.y.toFixed(1)}" r="8" fill="#fff" fill-opacity=".01"/><circle class="analytics-chart-dot" cx="${point.x.toFixed(1)}" cy="${point.y.toFixed(1)}" r="3.5" fill="${color}"/></g>`;
   }).join('');
 
-  chart.innerHTML = `<div class="analytics-chart-stage relative w-full"><svg class="block h-36 w-full overflow-visible text-slate-400 sm:h-44" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="group" aria-label="Weekly activity. Focus or point to a node for details.">
+  chart.innerHTML = `<div class="analytics-chart-stage relative w-full"><svg class="block h-36 w-full overflow-visible text-slate-400 sm:h-44" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Weekly activity. Focus or point to a node for details.">
     <defs><linearGradient id="analyticsVisitFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#38bdf8" stop-opacity=".22"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></linearGradient></defs>
     ${guides}
     <path d="${areaFor(visitPoints)}" fill="url(#analyticsVisitFill)" />
@@ -378,19 +414,34 @@ function bindActivityPointInteractions_(chart, days, viewWidth, viewHeight, form
 
     tooltip.innerHTML = `<span class="analytics-tooltip-date">${escapeHtml_(dateLabel(day))}</span><span><i class="analytics-tooltip-visits"></i>${format(day.visits)} visits</span><span><i class="analytics-tooltip-clicks"></i>${format(day.clicks)} clicks</span>`;
     tooltip.hidden = false;
+
     const stageRect = stage.getBoundingClientRect();
     const svgRect = svg.getBoundingClientRect();
     const x = Number(circle.getAttribute('cx'));
     const y = Number(circle.getAttribute('cy'));
-    const centerX = (svgRect.left - stageRect.left) + (x / viewWidth) * svgRect.width;
-    const centerY = (svgRect.top - stageRect.top) + (y / viewHeight) * svgRect.height;
-    const halfTooltip = Math.min(tooltip.offsetWidth / 2, stageRect.width / 2 - 4);
-    const left = Math.max(halfTooltip + 4, Math.min(stageRect.width - halfTooltip - 4, centerX));
+
+    // Calculate scaled positions
+    const scale = Math.min(svgRect.width / viewWidth, svgRect.height / viewHeight);
+    const offsetX = (svgRect.width - viewWidth * scale) / 2;
+    const offsetY = (svgRect.height - viewHeight * scale) / 2;
+
+    const centerX = (svgRect.left - stageRect.left) + offsetX + (x * scale);
+    const centerY = (svgRect.top - stageRect.top) + offsetY + (y * scale);
+
+    // Force absolute positioning via inline styles to prevent off-screen bugs
+    const padding = 12;
+    const halfTooltip = tooltip.offsetWidth / 2;
+    const left = Math.max(halfTooltip + padding, Math.min(stageRect.width - halfTooltip - padding, centerX));
 
     tooltip.style.left = `${left}px`;
-    const placeBelow = centerY < tooltip.offsetHeight + 18;
-    tooltip.style.top = `${placeBelow ? centerY + 10 : centerY - 8}px`;
-    tooltip.classList.toggle('is-below-point', placeBelow);
+    // If point is too high up, place below
+    const placeBelow = centerY < tooltip.offsetHeight + 24;
+    tooltip.style.top = `${centerY}px`;
+    tooltip.style.transform = placeBelow ? 'translate(-50%, 12px)' : 'translate(-50%, calc(-100% - 12px))';
+    
+    // Ensure it aligns to the center
+    tooltip.style.margin = '0';
+
     points.forEach(item => {
       const selected = item === point;
       item.classList.toggle('is-selected', selected);
@@ -435,15 +486,8 @@ function bindActivityPointInteractions_(chart, days, viewWidth, viewHeight, form
   stage.addEventListener('click', event => {
     if (!event.target.closest('.analytics-chart-point')) hideTooltip();
   });
-
-  if (window.matchMedia?.('(hover: none), (pointer: coarse)').matches) {
-    const candidates = points.filter(point => {
-      const day = days[Number(point.dataset.dayIndex)];
-      return day && (day.visits > 0 || day.clicks > 0);
-    });
-    if (candidates.length) showTooltip(candidates[Math.floor(Math.random() * candidates.length)], true);
-  }
 }
+
 function escapeHtml_(value) {
   return String(value ?? '').replace(/[&<>"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
