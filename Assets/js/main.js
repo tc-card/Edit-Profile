@@ -122,20 +122,19 @@ function setupSidebarNavigation() {
       link.classList.toggle('active', isActive);
       link.classList.toggle('text-gray-200', isActive);
       link.classList.toggle('text-gray-400', !isActive);
-      if (isActive) link.setAttribute('aria-current', 'page');
-      else link.removeAttribute('aria-current');
-      
-      // FIX: Force remove focus/hover state so it doesn't stick on mobile
-      if (isActive) link.blur(); 
+      if (isActive) {
+        link.setAttribute('aria-current', 'page');
+        link.blur(); // Fix: Drop focus state on mobile
+      } else {
+        link.removeAttribute('aria-current');
+      }
     });
-    
     document.querySelectorAll('.mobile-bottom-tab').forEach((tab) => {
       const isActive = tab.dataset.mobileNavTarget === activeLink?.id;
       tab.classList.toggle('active', isActive);
       if (isActive) {
         tab.setAttribute('aria-current', 'page');
-        // FIX: Force remove focus/hover state
-        tab.blur();
+        tab.blur(); // Fix: Drop focus state on mobile
       } else {
         tab.removeAttribute('aria-current');
       }
