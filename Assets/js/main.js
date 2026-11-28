@@ -2,6 +2,7 @@ import { CONFIG, DOM, state } from './config.js';
 import { setupOtpInputs, requestOtp, verifyOtp, checkExistingSession, logout } from './auth.js';
 import { loadProfileData, renderProfileForm, renderQRCodeSection, renderSettingsSection, renderAnalyticsSection } from './profile.js';
 import { showAlert } from './utils.js';
+import { renderBentoCard} from './board-bento.js';
 
 function showDashboard() {
   DOM.loginScreen.classList.add('hidden');
@@ -13,6 +14,7 @@ async function initApp() {
     setupOtpInputs();
     setupEventListeners();
     setupSidebarNavigation();
+    renderBentoCard('bento-container');
     
     if (checkExistingSession()) {
       const sessionIsValid = await validateStoredSession();
