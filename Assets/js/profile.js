@@ -14,6 +14,7 @@ let isSaving = false;
 let lastSavedAt = null;
 let statusRefreshInterval = null;
 let qrCodeInstance = null;
+let qrBackgroundImageUrl = '';
 let uploadedimageUrl = null;
 let statusDismissed = false;
 let previewHistory = [];
@@ -24,6 +25,7 @@ let savedPreviewState = null;
 
 const AUTO_SAVE_STORAGE_KEY = 'profileEditorAutoSaveEnabled';
 const APP_THEME_STORAGE_KEY = 'profileEditorAppTheme';
+const devGithubPreviewCache = new Map();
 
 // ═══════════════════════════════════════════════════════════════
 // STYLE STORAGE MODEL
@@ -66,6 +68,7 @@ function updateSidebar() {
     const tooltip = analyticsLink.querySelector('[data-analytics-tooltip]');
     const icon = analyticsLink.querySelector('.analytics-nav-icon');
     analyticsLink.classList.toggle('analytics-available', isStandard);
+    analyticsLink.classList.toggle('analytics-unavailable', !isStandard);
     analyticsLink.setAttribute('aria-label', isStandard ? 'Analytics' : 'Analytics, Standard plan feature');
     if (badge) {
       badge.hidden = isStandard;
@@ -78,9 +81,10 @@ function updateSidebar() {
       tooltip.setAttribute('aria-hidden', String(isStandard));
     }
     if (tooltip) tooltip.textContent = 'Upgrade to Standard to access analytics';
+    icon?.classList.remove('text-blue-400');
     icon?.classList.toggle('text-gray-500', !isStandard);
-    icon?.classList.toggle('text-blue-400', isStandard);
     mobileAnalyticsLink?.classList.toggle('analytics-available', isStandard);
+    mobileAnalyticsLink?.classList.toggle('analytics-unavailable', !isStandard);
     mobileAnalyticsLink?.setAttribute('aria-label', isStandard ? 'Analytics' : 'Analytics, Standard plan feature');
   }
   const logoutBtnSidebar = document.getElementById('logoutBtnSidebar');
@@ -109,8 +113,11 @@ function getPublicProfileUrl() {
   const profileLink = state.profileData?.link?.trim();
   if (!profileLink) return '';
   const normalizedLink = profileLink.startsWith('@') ? profileLink.slice(1) : profileLink;
-  const publicHost = state.profileData?.plan === 'standard' ? 'my.tccards.tn' : 'card.tccards.tn';
-  return `https://${publicHost}/@${normalizedLink}`;
+  return `https://${getPublicProfileHost()}/@${normalizedLink}`;
+}
+
+function getPublicProfileHost() {
+  return state.profileData?.plan === 'standard' ? 'my.tccards.tn' : 'card.tccards.tn';
 }
 
 export function renderProfileForm() {
@@ -296,7 +303,7 @@ function renderStyleControlsSection(profileData) {
           ${TEMPLATE_META.map(t => `
             <button type="button" data-template="${t.id}"
               class="template-tile flex flex-col items-center justify-center gap-1 p-2 rounded-lg border transition-all ${selectedTemplate === t.id ? 'border-blue-500 bg-blue-500/10' : 'border-gray-600 bg-gray-700 hover:border-blue-400'}">
-              <span class="template-tile-glyph text-lg text-gray-200">${t.glyph}</span>
+              <span class="template-tile-glyph text-lg text-gray-200"><i class="${escapeHtml(t.glyph)}" aria-hidden="true"></i></span>
               <span class="template-tile-label text-[10px] text-gray-300">${t.label}</span>
             </button>
           `).join('')}
@@ -504,9 +511,15 @@ function updateLivePreview() {
     }
 
     const { css, theme, template, accent, cardBlur, bgBlur, cardOpacity } = styleData;
+    const devSettingsKey = `profileEditorDevMode:${state.profileData?.id || state.currentUser?.email || 'local'}`;
+    let devMode = {};
+    try { devMode = JSON.parse(localStorage.getItem(devSettingsKey) || state.profileData?.devMode || state.profileData?.DevMode || '{}') || {}; } catch {}
+    const githubPreview = devGithubPreviewCache.get(String(devMode.githubUsername || '').toLowerCase());
 
     container.innerHTML = buildPublicPreviewHtml({
       name, tagline, profilePic, socialLinks,
+      devMode,
+      githubContributions: githubPreview?.days || [],
       background: css,
       cardTheme: theme,
       template,
@@ -665,6 +678,18 @@ export function renderSettingsSection() {
     : 'Unknown';
   const autoSaveEnabled = localStorage.getItem(AUTO_SAVE_STORAGE_KEY) === 'true';
   const appTheme = localStorage.getItem(APP_THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark';
+  const devSettingsKey = `profileEditorDevMode:${state.profileData?.id || state.currentUser?.email || 'local'}`;
+  let devSettings = {};
+  try { devSettings = JSON.parse(state.profileData?.devMode || state.profileData?.DevMode || localStorage.getItem(devSettingsKey) || '{}') || {}; } catch {}
+  const compactCalendarSettings = Number(devSettings.calendarTemplate) === 2;
+  const githubFromLinks = (state.profileData?.socialLinks || []).map(value => {
+    try {
+      const url = new URL(value.startsWith('http') ? value : `https://${value}`);
+      return url.hostname.replace(/^www\./, '').toLowerCase() === 'github.com'
+        ? url.pathname.split('/').filter(Boolean)[0] || '' : '';
+    } catch { return ''; }
+  }).find(Boolean) || '';
+  const githubUsername = devSettings.githubUsername || githubFromLinks;
   const emailUnsubscribed = state.profileData?.emailUnsubscribed === true;
   const bugNoticeKey = 'profileEditorBugReportNoticeSeen';
   const showBugNotice = localStorage.getItem(bugNoticeKey) !== 'true';
@@ -707,6 +732,131 @@ export function renderSettingsSection() {
           </div>
         </aside>
       ` : ''}
+      <section class="dev-mode-settings rounded-xl border border-purple-500/30 bg-gray-800/70 p-5 space-y-5">
+        <div>
+          <p class="text-xs uppercase tracking-wide text-purple-300">Optional profile features</p>
+          <h3 class="text-lg font-semibold text-gray-100 mt-1"><i class="fa-solid fa-code text-purple-300 mr-2" aria-hidden="true"></i>Developer mode</h3>
+          <p class="text-sm text-gray-400 mt-1">Choose what development information appears on your public card.</p>
+        </div>
+        <label class="dev-toggle-row">
+          <span><span class="block text-sm text-gray-200">Enable developer mode</span><span class="block text-xs text-gray-500 mt-1">Turn on developer profile options.</span></span>
+          <span class="dev-switch"><input id="devModeEnabled" type="checkbox" ${devSettings.enabled ? 'checked' : ''}><i></i></span>
+        </label>
+        <div id="devModeOptions" class="${devSettings.enabled ? '' : 'opacity-50'}">
+          <div class="dev-settings-section-head"><strong>Shared widget style</strong><span>These appearance settings apply to both widgets.</span></div>
+          <div class="dev-display-options">
+            <label class="block text-xs text-gray-400" for="devSurfaceTemplate">Widget surface</label>
+            <select id="devSurfaceTemplate" class="w-full mt-1 px-3 py-2 bg-gray-900 rounded border border-gray-700">
+              <option value="1" ${String(devSettings.surfaceTemplate || 1) === '1' ? 'selected' : ''}>1 · Solid panel</option>
+              <option value="2" ${String(devSettings.surfaceTemplate) === '2' ? 'selected' : ''}>2 · Soft glass</option>
+              <option value="3" ${String(devSettings.surfaceTemplate) === '3' ? 'selected' : ''}>3 · Match profile style</option>
+            </select>
+            <label class="block text-xs text-gray-400" for="devColorTemplate">Accent and calendar colors</label>
+            <select id="devColorTemplate" class="w-full mt-1 px-3 py-2 bg-gray-900 rounded border border-gray-700">
+              <option value="1" ${String(devSettings.colorTemplate || 1) === '1' ? 'selected' : ''}>1 · GitHub green</option>
+              <option value="2" ${String(devSettings.colorTemplate) === '2' ? 'selected' : ''}>2 · Profile accent</option>
+              <option value="3" ${String(devSettings.colorTemplate) === '3' ? 'selected' : ''}>3 · Violet</option>
+              <option value="4" ${String(devSettings.colorTemplate) === '4' ? 'selected' : ''}>4 · Cyan</option>
+            </select>
+          </div>
+          <div class="dev-feature-grid">
+            <section class="dev-feature-card">
+              <label class="dev-toggle-row">
+                <span><span class="block text-sm font-medium text-gray-100"><i class="fa-brands fa-github mr-1.5" aria-hidden="true"></i>GitHub calendar</span><span class="block text-xs text-gray-500 mt-1">Show six months or a full year of live contributions.</span></span>
+                <span class="dev-switch"><input id="devGithubEnabled" type="checkbox" ${devSettings.githubEnabled ? 'checked' : ''}><i></i></span>
+              </label>
+              <div class="dev-widget-specific-controls">
+                <div class="dev-order-options">
+                  <label class="block text-xs text-gray-400" for="devGithubOrder">Widget order</label>
+                  <select id="devGithubOrder" class="w-full mt-1 px-3 py-2 bg-gray-900 rounded border border-gray-700">
+                    <option value="1" ${String(devSettings.githubOrder || (Number(devSettings.widgetOrder) === 2 ? 2 : 1)) === '1' ? 'selected' : ''}>First</option>
+                    <option value="2" ${String(devSettings.githubOrder || (Number(devSettings.widgetOrder) === 2 ? 2 : 1)) === '2' ? 'selected' : ''}>Second</option>
+                  </select>
+                  <label class="block text-xs text-gray-400" for="devGithubPlacement">Placement</label>
+                  <select id="devGithubPlacement" class="w-full mt-1 px-3 py-2 bg-gray-900 rounded border border-gray-700">
+                    <option value="1" ${String(devSettings.githubPlacement || devSettings.widgetPlacement) === '1' ? 'selected' : ''}>Before profile links</option>
+                    <option value="2" ${String(devSettings.githubPlacement || devSettings.widgetPlacement) !== '1' ? 'selected' : ''}>After profile links</option>
+                  </select>
+                </div>
+                <fieldset class="dev-visibility-group">
+                  <legend>Show in widget</legend>
+                  <label><input id="devShowGithubUsername" type="checkbox" ${devSettings.showGithubUsername !== false ? 'checked' : ''}> Username</label>
+                  <label><input id="devShowContributionTotal" type="checkbox" ${devSettings.showContributionTotal !== false ? 'checked' : ''}> Contribution total</label>
+                  <label><input id="devShowCalendarMonths" type="checkbox" ${devSettings.showCalendarMonths !== false ? 'checked' : ''}> Month labels</label>
+                  <label class="${compactCalendarSettings ? 'is-compact-disabled' : ''}"><input id="devShowWeekdayLabels" type="checkbox" ${devSettings.showWeekdayLabels !== false ? 'checked' : ''} ${compactCalendarSettings ? 'disabled' : ''}> Weekday labels</label>
+                  <label class="${compactCalendarSettings ? 'is-compact-disabled' : ''}"><input id="devShowCalendarLegend" type="checkbox" ${devSettings.showCalendarLegend !== false ? 'checked' : ''} ${compactCalendarSettings ? 'disabled' : ''}> Color legend</label>
+                </fieldset>
+                <p id="devCompactCalendarNote" class="text-xs text-gray-500 mt-2 ${compactCalendarSettings ? '' : 'hidden'}">The six-month layout hides weekday labels and the color legend to keep the calendar clear. Your 12-month preferences are kept.</p>
+              </div>
+              <label class="block text-xs text-gray-400 mt-4" for="devGithubUsername">GitHub username</label>
+              <input id="devGithubUsername" value="${escapeHtml(githubUsername)}" placeholder="your-github-name" autocomplete="off" class="w-full mt-1 px-3 py-2 bg-gray-900 rounded border border-gray-700 focus:border-purple-500 focus:outline-none">
+              <label class="block text-xs text-gray-400 mt-3" for="devCalendarTemplate">Calendar template</label>
+              <select id="devCalendarTemplate" class="w-full mt-1 px-3 py-2 bg-gray-900 rounded border border-gray-700">
+                <option value="1" ${String(devSettings.calendarTemplate || 1) === '1' ? 'selected' : ''}>1 · Full calendar · 12 months</option>
+                <option value="2" ${String(devSettings.calendarTemplate) === '2' ? 'selected' : ''}>2 · Compact calendar · 6 months</option>
+              </select>
+              <div id="devCalendarPreview" class="dev-widget-preview hidden">
+                <div class="dev-preview-head"><strong><i class="fa-brands fa-github mr-1" aria-hidden="true"></i><span id="devCalendarTitle">GitHub activity</span></strong><span id="devCalendarTotal" class="text-xs text-gray-400"></span></div>
+                <p id="devCalendarStatus" class="text-xs text-gray-500 mt-1">Enter a GitHub username to preview contributions.</p>
+                <div class="dev-calendar-body">
+                  <div class="dev-calendar-weekdays" aria-hidden="true"><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span><span></span></div>
+                  <div class="dev-calendar-scroll"><div class="dev-calendar-months" aria-hidden="true"></div><div class="dev-calendar-grid" aria-label="GitHub contribution calendar preview"></div></div>
+                </div>
+                <div class="dev-calendar-legend"><span id="devCalendarRangeLabel">Last 12 months</span><span>Less <i class="level-0"></i><i class="level-1"></i><i class="level-2"></i><i class="level-3"></i><i class="level-4"></i> More</span></div>
+              </div>
+            </section>
+            <section class="dev-feature-card">
+              <label class="dev-toggle-row">
+                <span><span class="block text-sm font-medium text-gray-100"><i class="fa-solid fa-chart-simple mr-1.5" aria-hidden="true"></i>Profile analytics</span><span class="block text-xs text-gray-500 mt-1">Show a small profile activity summary.</span></span>
+                <span class="dev-switch"><input id="devAnalyticsEnabled" type="checkbox" ${devSettings.analyticsEnabled ? 'checked' : ''}><i></i></span>
+              </label>
+              <div class="dev-widget-specific-controls">
+                <div class="dev-order-options">
+                  <label class="block text-xs text-gray-400" for="devAnalyticsOrder">Widget order</label>
+                  <select id="devAnalyticsOrder" class="w-full mt-1 px-3 py-2 bg-gray-900 rounded border border-gray-700">
+                    <option value="1" ${String(devSettings.analyticsOrder || (Number(devSettings.widgetOrder) === 2 ? 1 : 2)) === '1' ? 'selected' : ''}>First</option>
+                    <option value="2" ${String(devSettings.analyticsOrder || (Number(devSettings.widgetOrder) === 2 ? 1 : 2)) === '2' ? 'selected' : ''}>Second</option>
+                  </select>
+                  <label class="block text-xs text-gray-400" for="devAnalyticsPlacement">Placement</label>
+                  <select id="devAnalyticsPlacement" class="w-full mt-1 px-3 py-2 bg-gray-900 rounded border border-gray-700">
+                    <option value="1" ${String(devSettings.analyticsPlacement || devSettings.widgetPlacement) === '1' ? 'selected' : ''}>Before profile links</option>
+                    <option value="2" ${String(devSettings.analyticsPlacement || devSettings.widgetPlacement) !== '1' ? 'selected' : ''}>After profile links</option>
+                  </select>
+                </div>
+                <fieldset class="dev-visibility-group">
+                  <legend>Show in widget</legend>
+                  <label><input id="devShowAnalyticsPeriod" type="checkbox" ${devSettings.showAnalyticsPeriod !== false ? 'checked' : ''}> Period label</label>
+                  <label><input id="devShowViews" type="checkbox" ${devSettings.showViews !== false ? 'checked' : ''}> Profile views</label>
+                  <label><input id="devShowLinkTaps" type="checkbox" ${devSettings.showLinkTaps !== false ? 'checked' : ''}> Link taps</label>
+                  <label><input id="devShowTapRate" type="checkbox" ${devSettings.showTapRate !== false ? 'checked' : ''}> Tap rate</label>
+                </fieldset>
+              </div>
+              <label class="block text-xs text-gray-400 mt-4" for="devAnalyticsTemplate">Analytics layout</label>
+              <select id="devAnalyticsTemplate" class="w-full mt-1 px-3 py-2 bg-gray-900 rounded border border-gray-700">
+                <option value="1" ${String(devSettings.analyticsTemplate || 1) === '1' ? 'selected' : ''}>1 · Summary cards</option>
+                <option value="2" ${String(devSettings.analyticsTemplate) === '2' ? 'selected' : ''}>2 · Minimal stats</option>
+                <option value="3" ${String(devSettings.analyticsTemplate) === '3' ? 'selected' : ''}>3 · Views spotlight</option>
+              </select>
+              <label class="block text-xs text-gray-400 mt-3" for="devAnalyticsPeriod">Analytics period</label>
+              <select id="devAnalyticsPeriod" class="w-full mt-1 px-3 py-2 bg-gray-900 rounded border border-gray-700">
+                <option value="7" ${String(devSettings.analyticsPeriod || 30) === '7' ? 'selected' : ''}>Last 7 days</option>
+                <option value="30" ${String(devSettings.analyticsPeriod || 30) === '30' ? 'selected' : ''}>Last 30 days</option>
+                <option value="90" ${String(devSettings.analyticsPeriod || 30) === '90' ? 'selected' : ''}>Last 90 days</option>
+              </select>
+              <div id="devAnalyticsPreview" class="dev-widget-preview hidden">
+                <div class="dev-preview-head"><strong><i class="fa-solid fa-chart-simple mr-1" aria-hidden="true"></i>Profile analytics</strong><span id="devAnalyticsPeriodLabel">Last 30 days</span></div>
+                <div class="dev-analytics-stats">
+                  <div><strong data-dev-stat="views">1,284</strong><small>Views</small></div>
+                  <div><strong data-dev-stat="taps">96</strong><small>Link taps</small></div>
+                  <div><strong data-dev-stat="rate">7.5%</strong><small>Tap rate</small></div>
+                </div>
+                <div class="dev-analytics-bar"><i></i></div>
+              </div>
+            </section>
+          </div>
+          <p id="devSettingsStatus" class="text-xs text-gray-500 mt-3">Calendar data comes from GitHub. Analytics counts on your public profile come from recorded profile events; editor previews use sample counts.</p>
+        </div>
+      </section>
       <section class="rounded-xl border border-gray-700 bg-gray-800/60 p-5 space-y-4">
         <div><h3 class="text-lg font-semibold text-gray-100">Editor appearance</h3><p class="text-sm text-gray-400">Choose the look of this editor. This does not change your public card style.</p></div>
         <label for="settingsAppTheme" class="block text-sm text-gray-300">Theme</label>
@@ -760,6 +910,268 @@ export function renderSettingsSection() {
     localStorage.setItem(APP_THEME_STORAGE_KEY, theme);
     applyAppTheme(theme);
   });
+  const devModeToggle = document.getElementById('devModeEnabled');
+  let devSettingsSaveTimer;
+  let githubPreviewTimer;
+  let githubPreviewRequest;
+  const calendarGrid = document.querySelector('#devCalendarPreview .dev-calendar-grid');
+  const calendarBody = document.querySelector('#devCalendarPreview .dev-calendar-body');
+  const calendarScroll = document.querySelector('#devCalendarPreview .dev-calendar-scroll');
+  const renderGitHubPreview = async (rawUsername) => {
+    const username = rawUsername.trim().replace(/^@/, '');
+    const status = document.getElementById('devCalendarStatus');
+    const title = document.getElementById('devCalendarTitle');
+    const total = document.getElementById('devCalendarTotal');
+    const showUsername = document.getElementById('devShowGithubUsername')?.checked !== false;
+    if (title) title.textContent = username && showUsername ? `@${username} · GitHub activity` : 'GitHub activity';
+    if (!username) {
+      if (status) status.textContent = 'Enter a GitHub username to preview contributions.';
+      if (calendarGrid) calendarGrid.replaceChildren();
+      if (total) total.textContent = '';
+      return;
+    }
+    if (!/^[a-zA-Z0-9-]{1,39}$/.test(username)) {
+      if (status) status.textContent = 'Enter a valid GitHub username.';
+      if (total) total.textContent = '';
+      return;
+    }
+    if (status) status.textContent = 'Loading recent contributions…';
+    if (total) total.textContent = '';
+    if (calendarGrid) calendarGrid.replaceChildren();
+    if (githubPreviewRequest) githubPreviewRequest.abort();
+    githubPreviewRequest = new AbortController();
+    try {
+      let contributions = devGithubPreviewCache.get(username.toLowerCase());
+      const storageKey = `profileEditorGithubPreview:${username.toLowerCase()}`;
+      if (!contributions) {
+        try {
+          const stored = JSON.parse(localStorage.getItem(storageKey) || 'null');
+          if (stored?.savedAt && Date.now() - stored.savedAt <= 24 * 60 * 60 * 1000 && Array.isArray(stored.days) && stored.days.length) {
+            contributions = stored;
+            devGithubPreviewCache.set(username.toLowerCase(), stored);
+          }
+        } catch {}
+      }
+      if (!contributions?.days?.length || Date.now() - contributions.savedAt > 24 * 60 * 60 * 1000) {
+        const response = await fetch(`https://github-contributions-api.jogruber.de/v4/${encodeURIComponent(username)}?format=nested&y=last`, { signal: githubPreviewRequest.signal });
+        if (!response.ok) throw new Error(response.status === 404 ? 'GitHub user was not found.' : 'GitHub contributions are temporarily unavailable.');
+        const data = await response.json();
+        const nested = data.contributions || {};
+        const days = Array.isArray(nested) ? nested : Object.values(nested).flatMap(months => Object.values(months || {}).flatMap(month => Object.values(month || {})));
+        contributions = days.filter(day => day && typeof day.date === 'string');
+        if (!contributions.length) throw new Error('GitHub contribution data is empty or unavailable.');
+        contributions = { savedAt: Date.now(), days: contributions };
+        devGithubPreviewCache.set(username.toLowerCase(), contributions);
+        try { localStorage.setItem(storageKey, JSON.stringify(contributions)); } catch {}
+      }
+      const calendarTemplate = document.getElementById('devCalendarTemplate')?.value;
+      const monthsShown = calendarTemplate === '2' ? 6 : 12;
+      const compactCalendar = calendarTemplate === '2';
+      const byDate = new Map(contributions.days.map(day => [day.date, day]));
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const cutoff = new Date(today.getFullYear(), today.getMonth() - monthsShown + 1, 1);
+      const end = new Date(today);
+      end.setDate(end.getDate() + (6 - ((end.getDay() + 6) % 7)));
+      const start = new Date(cutoff);
+      start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+      const count = Math.round((end - start) / 86400000) + 1;
+      const weekCount = Math.ceil(count / 7);
+      const cellSize = compactCalendar ? 7 : 9;
+      const cellGap = compactCalendar ? 2 : 3;
+      const monthRow = document.querySelector('#devCalendarPreview .dev-calendar-months');
+      if (monthRow) {
+        const months = [];
+        const monthStart = new Date(today.getFullYear(), today.getMonth() - monthsShown + 1, 1);
+        monthRow.style.setProperty('--dev-months', monthsShown);
+        monthRow.style.setProperty('--dev-weeks', weekCount);
+        monthRow.style.setProperty('--dev-calendar-width', `${weekCount * (cellSize + cellGap) - cellGap}px`);
+        monthRow.style.setProperty('--dev-cell-size', `${cellSize}px`);
+        monthRow.style.setProperty('--dev-cell-gap', `${cellGap}px`);
+        for (let i = 0; i < monthsShown; i++) {
+          const month = new Date(monthStart.getFullYear(), monthStart.getMonth() + i, 1);
+          const weekStart = Math.floor((month - start) / (7 * 86400000));
+          const weekOffset = compactCalendar
+            ? `${(weekStart / weekCount) * 100}%`
+            : `${weekStart * (cellSize + cellGap)}px`;
+          months.push(`<span style="--dev-week-offset:${weekOffset}">${month.toLocaleString(undefined, { month: 'short' })}</span>`);
+        }
+        monthRow.innerHTML = months.join('');
+      }
+      calendarGrid?.classList.toggle('compact', compactCalendar);
+      calendarBody?.classList.toggle('compact', compactCalendar);
+      calendarBody?.classList.toggle('no-weekdays', compactCalendar || document.getElementById('devShowWeekdayLabels')?.checked === false);
+      calendarBody?.classList.toggle('no-months', document.getElementById('devShowCalendarMonths')?.checked === false);
+      calendarScroll?.style.setProperty('--dev-weeks', weekCount);
+      calendarScroll?.style.setProperty('--dev-months', monthsShown);
+      calendarScroll?.style.setProperty('--dev-calendar-width', `${weekCount * (cellSize + cellGap) - cellGap}px`);
+      calendarScroll?.style.setProperty('--dev-cell-size', `${cellSize}px`);
+      calendarScroll?.style.setProperty('--dev-cell-gap', `${cellGap}px`);
+      if (calendarGrid) {
+        calendarGrid.style.removeProperty('width');
+        calendarGrid.style.removeProperty('grid-template-columns');
+      }
+      let sum = 0;
+      const cells = [];
+      for (let i = 0; i < count; i++) {
+        const date = new Date(start);
+        date.setDate(start.getDate() + i);
+        const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+        const day = byDate.get(key);
+        const level = Math.max(0, Math.min(4, Number(day?.level) || 0));
+        if (date >= cutoff && date <= today) sum += Number(day?.count) || 0;
+        cells.push(`<i class="dev-calendar-cell level-${level}" title="${key}: ${Number(day?.count) || 0} contributions" style="--dev-delay:${Math.min(i * 2, 500)}"></i>`);
+      }
+      if (calendarGrid) calendarGrid.innerHTML = cells.join('');
+      if (total) total.textContent = `${sum.toLocaleString()} contributions`;
+      const rangeLabel = document.getElementById('devCalendarRangeLabel');
+      if (rangeLabel) rangeLabel.textContent = `Last ${monthsShown} months`;
+      if (status) status.textContent = compactCalendar ? 'Live public contribution data' : `Live public contribution data · last ${monthsShown} months`;
+      updateLivePreview();
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+      if (status) status.textContent = error.message || 'Unable to load GitHub contributions.';
+      if (total) total.textContent = '';
+      if (calendarGrid) calendarGrid.replaceChildren();
+    }
+  };
+  const updateDevPreview = () => {
+    const settingsEnabled = devModeToggle?.checked || false;
+    const githubEnabled = document.getElementById('devGithubEnabled')?.checked || false;
+    const analyticsEnabled = document.getElementById('devAnalyticsEnabled')?.checked || false;
+    document.getElementById('devModeOptions')?.classList.toggle('opacity-50', !settingsEnabled);
+    const calendarPreview = document.getElementById('devCalendarPreview');
+    const analyticsPreview = document.getElementById('devAnalyticsPreview');
+    const featureGrid = document.querySelector('.dev-feature-grid');
+    const compactCalendar = document.getElementById('devCalendarTemplate')?.value === '2';
+    const compactOnlyControlIds = ['devShowWeekdayLabels', 'devShowCalendarLegend'];
+    compactOnlyControlIds.forEach(id => {
+      const control = document.getElementById(id);
+      if (control) {
+        control.disabled = compactCalendar;
+        control.closest('label')?.classList.toggle('is-compact-disabled', compactCalendar);
+      }
+    });
+    document.getElementById('devCompactCalendarNote')?.classList.toggle('hidden', !compactCalendar);
+    calendarPreview?.classList.toggle('hidden', !settingsEnabled || !githubEnabled);
+    analyticsPreview?.classList.toggle('hidden', !settingsEnabled || !analyticsEnabled);
+    featureGrid?.classList.toggle('layout-split', githubEnabled && analyticsEnabled);
+    calendarPreview?.classList.toggle('calendar-compact', compactCalendar);
+    calendarGrid?.classList.toggle('compact', compactCalendar);
+    calendarBody?.classList.toggle('compact', compactCalendar);
+    calendarBody?.classList.toggle('no-weekdays', compactCalendar || document.getElementById('devShowWeekdayLabels')?.checked === false);
+    calendarBody?.classList.toggle('no-months', document.getElementById('devShowCalendarMonths')?.checked === false);
+    analyticsPreview?.classList.toggle('minimal', document.getElementById('devAnalyticsTemplate')?.value === '2');
+    analyticsPreview?.classList.toggle('spotlight', document.getElementById('devAnalyticsTemplate')?.value === '3');
+    const analyticsPeriod = Number(document.getElementById('devAnalyticsPeriod')?.value || 30);
+    const analyticsPeriodLabel = document.getElementById('devAnalyticsPeriodLabel');
+    if (analyticsPeriodLabel) analyticsPeriodLabel.textContent = `Last ${analyticsPeriod} days`;
+    const setVisible = (selector, visible) => {
+      const node = document.querySelector(selector);
+      if (node) {
+        node.hidden = !visible;
+        node.classList.toggle('hidden', !visible);
+      }
+    };
+    const previewUsername = document.getElementById('devGithubUsername')?.value.trim().replace(/^@/, '') || '';
+    const previewTitle = document.getElementById('devCalendarTitle');
+    if (previewTitle) previewTitle.textContent = previewUsername && document.getElementById('devShowGithubUsername')?.checked !== false ? `@${previewUsername} · GitHub activity` : 'GitHub activity';
+    setVisible('#devCalendarTotal', document.getElementById('devShowContributionTotal')?.checked !== false);
+    setVisible('#devCalendarPreview .dev-calendar-months', document.getElementById('devShowCalendarMonths')?.checked !== false);
+    setVisible('#devCalendarPreview .dev-calendar-weekdays', !compactCalendar && document.getElementById('devShowWeekdayLabels')?.checked !== false);
+    setVisible('#devCalendarPreview .dev-calendar-legend', !compactCalendar && document.getElementById('devShowCalendarLegend')?.checked !== false);
+    setVisible('#devAnalyticsPeriodLabel', document.getElementById('devShowAnalyticsPeriod')?.checked !== false);
+    setVisible('#devAnalyticsPreview [data-dev-stat="views"]', document.getElementById('devShowViews')?.checked !== false);
+    setVisible('#devAnalyticsPreview [data-dev-stat="taps"]', document.getElementById('devShowLinkTaps')?.checked !== false);
+    setVisible('#devAnalyticsPreview [data-dev-stat="rate"]', document.getElementById('devShowTapRate')?.checked !== false);
+    setVisible('#devAnalyticsPreview .dev-analytics-bar', document.getElementById('devShowTapRate')?.checked !== false);
+    const colorNames = { '1': 'green', '2': 'profile', '3': 'violet', '4': 'cyan' };
+    const paletteClass = `palette-${colorNames[document.getElementById('devColorTemplate')?.value || '1'] || 'green'}`;
+    const surfaceValue = document.getElementById('devSurfaceTemplate')?.value || '1';
+    const surfaceClass = surfaceValue === '2' ? 'surface-glass' : surfaceValue === '3' ? 'surface-profile' : 'surface-solid';
+    let currentProfileAccent = '#3b82f6';
+    try { currentProfileAccent = parseStyleValue(state.profileData?.style || '').accent || currentProfileAccent; } catch {}
+    try { currentProfileAccent = readStyleFromForm().accent || currentProfileAccent; } catch {}
+    [calendarPreview, analyticsPreview].forEach(preview => {
+      preview?.classList.remove('palette-green', 'palette-profile', 'palette-violet', 'palette-cyan', 'surface-solid', 'surface-glass', 'surface-profile');
+      preview?.classList.add(paletteClass, surfaceClass);
+      preview?.style.removeProperty('--dev-accent');
+      if (paletteClass === 'palette-profile' && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(currentProfileAccent)) {
+        preview.style.setProperty('--dev-accent', currentProfileAccent);
+      } else {
+        preview?.style.removeProperty('--dev-accent');
+      }
+    });
+    if (settingsEnabled && githubEnabled) {
+      clearTimeout(githubPreviewTimer);
+      githubPreviewTimer = setTimeout(() => renderGitHubPreview(document.getElementById('devGithubUsername')?.value || ''), 800);
+    }
+    if (settingsEnabled && analyticsEnabled) {
+      document.querySelectorAll('[data-dev-stat="views"]').forEach(el => el.textContent = (800 + Math.floor(Math.random() * 1900)).toLocaleString());
+      document.querySelectorAll('[data-dev-stat="taps"]').forEach(el => el.textContent = (40 + Math.floor(Math.random() * 180)).toLocaleString());
+      document.querySelectorAll('[data-dev-stat="rate"]').forEach(el => el.textContent = (3 + Math.random() * 9).toFixed(1) + '%');
+    }
+    updateLivePreview();
+  };
+  const saveDevSettings = () => {
+    const settings = {
+      enabled: devModeToggle?.checked || false,
+      surfaceTemplate: Number(document.getElementById('devSurfaceTemplate')?.value || 1),
+      colorTemplate: Number(document.getElementById('devColorTemplate')?.value || 1),
+      githubOrder: Number(document.getElementById('devGithubOrder')?.value || 1),
+      analyticsOrder: Number(document.getElementById('devAnalyticsOrder')?.value || 2),
+      githubPlacement: Number(document.getElementById('devGithubPlacement')?.value || 3),
+      analyticsPlacement: Number(document.getElementById('devAnalyticsPlacement')?.value || 3),
+      githubEnabled: document.getElementById('devGithubEnabled')?.checked || false,
+      githubUsername: document.getElementById('devGithubUsername')?.value.trim() || '',
+      calendarTemplate: Number(document.getElementById('devCalendarTemplate')?.value || 1),
+      showGithubUsername: document.getElementById('devShowGithubUsername')?.checked !== false,
+      showContributionTotal: document.getElementById('devShowContributionTotal')?.checked !== false,
+      showCalendarMonths: document.getElementById('devShowCalendarMonths')?.checked !== false,
+      showWeekdayLabels: document.getElementById('devShowWeekdayLabels')?.checked !== false,
+      showCalendarLegend: document.getElementById('devShowCalendarLegend')?.checked !== false,
+      analyticsEnabled: document.getElementById('devAnalyticsEnabled')?.checked || false,
+      analyticsTemplate: Number(document.getElementById('devAnalyticsTemplate')?.value || 1),
+      analyticsPeriod: Number(document.getElementById('devAnalyticsPeriod')?.value || 30),
+      showAnalyticsPeriod: document.getElementById('devShowAnalyticsPeriod')?.checked !== false,
+      showViews: document.getElementById('devShowViews')?.checked !== false,
+      showLinkTaps: document.getElementById('devShowLinkTaps')?.checked !== false,
+      showTapRate: document.getElementById('devShowTapRate')?.checked !== false
+    };
+    localStorage.setItem(devSettingsKey, JSON.stringify(settings));
+    updateDevPreview();
+    const status = document.getElementById('devSettingsStatus');
+    if (status) status.textContent = 'Saving developer settings...';
+    clearTimeout(devSettingsSaveTimer);
+    devSettingsSaveTimer = setTimeout(async () => {
+      try {
+        const response = await fetch(CONFIG.googleEditUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'update_profile',
+            token: state.currentUser.sessionToken,
+            email: state.currentUser.email,
+            data: { devMode: JSON.stringify(settings) }
+          })
+        });
+        const result = await response.json();
+        if (!response.ok || result.status !== 'success') throw new Error(result.message || 'Save failed');
+        state.profileData = { ...state.profileData, devMode: JSON.stringify(settings) };
+        localStorage.setItem('profileEditorProfile', JSON.stringify(state.profileData));
+        if (status) status.textContent = 'Developer settings saved.';
+      } catch (error) {
+        if (status) status.textContent = 'Preview updated. Settings could not be saved: ' + (error.message || 'please try again.');
+      }
+    }, 500);
+  };
+  ['devModeEnabled', 'devSurfaceTemplate', 'devColorTemplate', 'devGithubOrder', 'devAnalyticsOrder', 'devGithubPlacement', 'devAnalyticsPlacement', 'devShowGithubUsername', 'devShowContributionTotal', 'devShowCalendarMonths', 'devShowWeekdayLabels', 'devShowCalendarLegend', 'devGithubEnabled', 'devGithubUsername', 'devCalendarTemplate', 'devAnalyticsEnabled', 'devAnalyticsTemplate', 'devAnalyticsPeriod', 'devShowAnalyticsPeriod', 'devShowViews', 'devShowLinkTaps', 'devShowTapRate']
+    .forEach(id => document.getElementById(id)?.addEventListener('change', saveDevSettings));
+  document.getElementById('devGithubUsername')?.addEventListener('input', () => {
+    updateDevPreview();
+    saveDevSettings();
+  });
+  updateDevPreview();
   document.getElementById('settingsLogoutBtn')?.addEventListener('click', logout);
 }
 
@@ -802,9 +1214,10 @@ function applyAppTheme(theme) {
 export function renderQRCodeSection() {
   const profileId = state.profileData?.id?.toString().trim() || '';
   const profileLink = state.profileData?.link?.trim() || '';
+  const publicHost = getPublicProfileHost();
   const qrData = profileId
-    ? `https://card.tccards.tn/id_${profileId}`
-    : (profileLink ? `https://card.tccards.tn/@${profileLink.replace(/^@/, '')}` : '');
+    ? `https://${publicHost}/id_${profileId}`
+    : (profileLink ? `https://${publicHost}/@${profileLink.replace(/^@/, '')}` : '');
   const hasQrData = Boolean(qrData);
 
   DOM.profileEditor.innerHTML = `
@@ -817,7 +1230,7 @@ export function renderQRCodeSection() {
           </div>
         </div>
         <div class="rounded-xl border border-gray-700 bg-gray-800/80 p-4">
-          <p class="text-xs uppercase tracking-wide text-gray-500 mb-2">Encoded Link</p>
+          <div class="flex items-center justify-between gap-3 mb-2"><p class="text-xs uppercase tracking-wide text-gray-500">Encoded Link</p><button id="copyQrLinkBtn" type="button" class="text-xs text-blue-300 hover:text-blue-200" ${qrData ? '' : 'disabled'}><i class="fas fa-copy mr-1"></i>Copy</button></div>
           <p class="text-sm text-blue-300 break-all select-all">${qrData ? escapeHtml(qrData) : '<span class="text-yellow-400">Save your profile first to generate a QR</span>'}</p>
         </div>
         <div>
@@ -847,14 +1260,31 @@ export function renderQRCodeSection() {
             <input type="file" id="qrLogoInput" accept="image/*" class="hidden">
           </div>
         </div>
+        <section class="qr-compositor-controls rounded-xl border border-gray-700 bg-gray-800/60 p-4" aria-labelledby="qrCompositorHeading">
+          <div><h3 id="qrCompositorHeading" class="text-sm font-semibold text-gray-100">QR placement / background image</h3><p class="mt-1 text-xs text-gray-400">Place your QR on a local image or a simple reusable layout.</p></div>
+          <div class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label class="block text-xs text-gray-400">Image or layout<select id="qrBackgroundPreset" class="mt-1 w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 text-sm text-gray-100"><option value="card">Profile card</option><option value="flyer">Flyer</option><option value="standee">Standee</option><option value="upload">Upload local image…</option></select></label>
+            <label class="block text-xs text-gray-400">QR placement<select id="qrPlacement" class="mt-1 w-full px-3 py-2 bg-gray-700 rounded border border-gray-600 text-sm text-gray-100"><option value="center">Center</option><option value="bottom-center">Bottom center</option><option value="bottom-right">Bottom right</option></select></label>
+            <label class="block text-xs text-gray-400">QR size <span id="qrScaleValue">48%</span><input id="qrScale" type="range" min="30" max="65" value="48" class="mt-2 w-full accent-blue-500"></label>
+            <label class="block text-xs text-gray-400">Backing plate padding <span id="qrPaddingValue">12 px</span><input id="qrPlatePadding" type="range" min="0" max="32" value="12" class="mt-2 w-full accent-blue-500"></label>
+            <label class="block text-xs text-gray-400 sm:col-span-2">Canvas label<div class="mt-1 flex gap-2"><input id="qrLabelText" type="text" maxlength="48" value="YOUR DIGITAL CARD" class="min-w-0 flex-1 px-3 py-2 bg-gray-700 rounded border border-gray-600 text-sm text-gray-100"><input id="qrLabelColor" type="color" value="#f8fafc" aria-label="Label text color" class="h-10 w-12 rounded bg-gray-700 border border-gray-600 p-1"></div></label>
+          </div>
+          <label class="mt-3 inline-flex items-center gap-2 text-xs text-gray-300"><input id="qrBackingPlate" type="checkbox" checked class="accent-blue-500"> Add a light backing plate behind the QR</label>
+          <input type="file" id="qrBackgroundUpload" accept="image/*" class="hidden">
+          <p id="qrScanWarning" class="mt-2 min-h-4 text-xs text-amber-500" role="status" aria-live="polite"></p>
+        </section>
         <div class="flex flex-wrap gap-3 pt-2">
           <button id="downloadQrBtn" class="flex-1 inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white py-3 px-5 rounded-lg transition-colors font-medium"><i class="fas fa-download"></i> Download PNG</button>
           <button id="refreshQrBtn" type="button" class="inline-flex items-center justify-center gap-2 bg-gray-700 hover:bg-gray-600 text-white py-3 px-5 rounded-lg transition-colors"><i class="fas fa-rotate"></i> Reset</button>
         </div>
       </div>
-      <div class="qr-preview-panel w-full lg:w-[450px] shrink-0 flex flex-col items-center justify-start rounded-xl border border-gray-700 bg-gray-800/70 p-6">
-        <div id="qrCodeContainer" class="w-full flex justify-center rounded-xl p-4 ${hasQrData ? 'bg-white shadow-lg' : ''}"></div>
-        <div class="mt-4 text-center"><p class="text-xs text-gray-400">Scan this code to open your profile directly</p></div>
+      <div class="qr-preview-panel w-full lg:w-[450px] shrink-0 flex flex-col items-center justify-start rounded-xl border border-gray-700 bg-gray-800/70 p-4 sm:p-5">
+        <div class="qr-preview-heading"><strong>Live preview</strong><span>Scan to open your profile</span></div>
+        <div id="qrPreviewStage" class="qr-composition-stage ratio-square" data-layout="card">
+          <img id="qrBackgroundImage" class="qr-composition-background hidden" alt="">
+          <div id="qrCanvasLabel" class="qr-canvas-label" draggable="false">YOUR DIGITAL CARD</div>
+          <div id="qrCodeContainer" class="qr-composition-code ${hasQrData ? 'has-qr' : ''}"></div>
+        </div>
       </div>
     </div>
   `;
@@ -863,6 +1293,8 @@ export function renderQRCodeSection() {
 
 function setupQRCodeListeners(url) {
   const container = document.getElementById('qrCodeContainer');
+  const stage = document.getElementById('qrPreviewStage');
+  const backgroundImage = document.getElementById('qrBackgroundImage');
   const foregroundInput = document.getElementById('qrForeground');
   const foregroundText = document.getElementById('qrForegroundText');
   const backgroundInput = document.getElementById('qrBackground');
@@ -875,6 +1307,19 @@ function setupQRCodeListeners(url) {
   const refreshBtn = document.getElementById('refreshQrBtn');
   const downloadBtn = document.getElementById('downloadQrBtn');
   const presetsContainer = document.getElementById('presetsContainer');
+  const backgroundPreset = document.getElementById('qrBackgroundPreset');
+  const backgroundUpload = document.getElementById('qrBackgroundUpload');
+  const placementInput = document.getElementById('qrPlacement');
+  const scaleInput = document.getElementById('qrScale');
+  const scaleValue = document.getElementById('qrScaleValue');
+  const plateInput = document.getElementById('qrBackingPlate');
+  const platePaddingInput = document.getElementById('qrPlatePadding');
+  const platePaddingValue = document.getElementById('qrPaddingValue');
+  const warning = document.getElementById('qrScanWarning');
+  const labelInput = document.getElementById('qrLabelText');
+  const labelColorInput = document.getElementById('qrLabelColor');
+  const labelElement = document.getElementById('qrCanvasLabel');
+  const copyLinkBtn = document.getElementById('copyQrLinkBtn');
 
   if (!container || !downloadBtn) return;
   const QRStyling = window.QRCodeStyling;
@@ -888,40 +1333,174 @@ function setupQRCodeListeners(url) {
     cornersSquareOptions: { color: foregroundInput?.value || '#111111', type: cornerStyleInput?.value || 'extra-rounded' },
     cornersDotOptions: { color: foregroundInput?.value || '#111111', type: cornerStyleInput?.value === 'dot' ? 'dot' : 'square' },
     backgroundOptions: { color: backgroundInput?.value || '#ffffff' },
-    imageOptions: { crossOrigin: 'anonymous', margin: 6, imageSize: 0.22 }
+    imageOptions: { crossOrigin: 'anonymous', margin: 6, imageSize: 0.18 }
   });
+
+  const presetSources = {
+    card: makeQrPresetImage_('card'),
+    flyer: makeQrPresetImage_('flyer'),
+    standee: makeQrPresetImage_('standee')
+  };
+  let activeBackground = 'card';
+  let qrPosition = null;
+  let labelPosition = { x: .08, y: .12 };
+  let dragState = null;
+  const sourceForBackground = () => activeBackground === 'upload' ? qrBackgroundImageUrl : presetSources[activeBackground];
+  const placeQr = () => requestAnimationFrame(() => {
+    const w = stage.clientWidth, h = stage.clientHeight;
+    if (!w || !h) return;
+    const padding = plateInput?.checked ? Number(platePaddingInput?.value || 0) : 0;
+    const placement = calculateQrPlacement_(w, h, scaleInput?.value || 48, placementInput?.value || 'center', padding);
+    if (qrPosition) { placement.x = Math.round(qrPosition.x * w); placement.y = Math.round(qrPosition.y * h); }
+    container.style.width = `${placement.size}px`;
+    container.style.height = `${placement.size}px`;
+    container.style.left = `${placement.x - padding}px`;
+    container.style.top = `${placement.y - padding}px`;
+    container.style.padding = `${padding}px`;
+    container.style.borderRadius = `${Math.max(6, Math.round(placement.size * .038))}px`;
+    container.style.backgroundColor = backgroundInput?.value || '#ffffff';
+    container.classList.toggle('has-plate', Boolean(plateInput?.checked));
+    if (labelElement) {
+      labelElement.textContent = labelInput?.value.trim() || '';
+      labelElement.style.left = `${labelPosition.x * 100}%`;
+      labelElement.style.top = `${labelPosition.y * 100}%`;
+      labelElement.style.color = labelColorInput?.value || '#f8fafc';
+      labelElement.style.fontSize = `${Math.max(14, Math.round(w * .055))}px`;
+    }
+    if (scaleValue) scaleValue.textContent = `${scaleInput?.value || 48}%`;
+    if (platePaddingValue) platePaddingValue.textContent = `${platePaddingInput?.value || 0} px`;
+  });
+  const updateComposition = () => {
+    if (!stage || !container) return;
+    stage.dataset.layout = activeBackground;
+    let stageRatio = activeBackground === 'card' ? 4 / 3 : activeBackground === 'flyer' ? 4 / 5 : activeBackground === 'standee' ? 600 / 1067 : 4 / 5;
+    if (activeBackground === 'upload' && backgroundImage.naturalWidth && backgroundImage.naturalHeight) stageRatio = backgroundImage.naturalWidth / backgroundImage.naturalHeight;
+    const maxWidth = Math.min(390, stage.parentElement.clientWidth || 390);
+    const stageWidth = Math.max(1, Math.min(maxWidth, 560 * stageRatio));
+    stage.style.width = `${stageWidth}px`;
+    stage.style.height = `${stageWidth / stageRatio}px`;
+    stage.style.aspectRatio = 'auto';
+    const source = sourceForBackground();
+    backgroundImage.classList.toggle('hidden', !source);
+    if (source && backgroundImage.dataset.source !== source) {
+      backgroundImage.dataset.source = source;
+      backgroundImage.onload = () => {
+        updateComposition();
+      };
+      backgroundImage.src = source;
+    } else if (!source) {
+      backgroundImage.dataset.source = '';
+      backgroundImage.removeAttribute('src');
+    }
+    placeQr();
+    const ratio = qrContrastRatio_(foregroundInput?.value || '#111111', backgroundInput?.value || '#ffffff');
+    const warningText = ratio < 4.5
+      ? 'Low QR contrast. Choose darker dots on a lighter background for reliable scanning.'
+      : (source && !plateInput?.checked ? 'Image backgrounds can reduce scan reliability. Enable the backing plate to preserve a clear quiet zone.' : '');
+    requestAnimationFrame(() => {
+      const qrRect = container.getBoundingClientRect();
+      const labelRect = labelElement?.getBoundingClientRect();
+      const overlaps = labelElement?.textContent && labelRect && qrRect.left < labelRect.right && qrRect.right > labelRect.left && qrRect.top < labelRect.bottom && qrRect.bottom > labelRect.top;
+      if (warning) warning.textContent = overlaps ? 'The label overlaps the QR quiet zone. Drag it clear of the QR before exporting.' : warningText;
+    });
+  };
 
   const renderQR = () => {
     const target = getQrTarget();
     if (!target) {
-      container.classList.remove('bg-white', 'shadow-lg');
       container.innerHTML = `<p class="text-yellow-400 text-sm text-center py-6">Save your profile first to generate a QR code.</p>`;
       return;
     }
-    container.classList.add('bg-white', 'shadow-lg');
     if (qrCodeInstance) { container.innerHTML = ''; qrCodeInstance = null; }
     qrCodeInstance = new QRStyling(getOptions());
     qrCodeInstance.append(container);
+    updateComposition();
   };
 
   foregroundInput?.addEventListener('input', () => { foregroundText.textContent = foregroundInput.value; renderQR(); });
   backgroundInput?.addEventListener('input', () => { backgroundText.textContent = backgroundInput.value; renderQR(); });
   [dotStyleInput, cornerStyleInput].forEach((input) => { input?.addEventListener('change', renderQR); });
+  [placementInput, scaleInput, plateInput, platePaddingInput].forEach(input => {
+    input?.addEventListener('input', updateComposition);
+    input?.addEventListener('change', updateComposition);
+  });
+  placementInput?.addEventListener('change', () => { qrPosition = null; updateComposition(); });
+  labelInput?.addEventListener('input', updateComposition);
+  labelColorInput?.addEventListener('input', updateComposition);
+  copyLinkBtn?.addEventListener('click', async () => {
+    if (!url) return;
+    try { await navigator.clipboard.writeText(url); copyLinkBtn.innerHTML = '<i class="fas fa-check mr-1"></i>Copied'; }
+    catch { showAlert('error', 'Copy failed', 'Select and copy the encoded link manually.'); }
+  });
+  stage.addEventListener('pointerdown', event => {
+    const target = event.target.closest('#qrCodeContainer, #qrCanvasLabel');
+    if (!target) return;
+    event.preventDefault();
+    target.setPointerCapture?.(event.pointerId);
+    const rect = stage.getBoundingClientRect();
+    const itemRect = target.getBoundingClientRect();
+    dragState = { type: target === container ? 'qr' : 'label', dx: event.clientX - itemRect.left, dy: event.clientY - itemRect.top };
+    stage.dataset.dragging = 'true';
+    stage.dataset.dragWidth = String(rect.width);
+    stage.dataset.dragHeight = String(rect.height);
+  });
+  stage.addEventListener('pointermove', event => {
+    if (!dragState) return;
+    const rect = stage.getBoundingClientRect();
+    const target = dragState.type === 'qr' ? container : labelElement;
+    const width = target.offsetWidth, height = target.offsetHeight;
+    const x = Math.max(0, Math.min(rect.width - width, event.clientX - rect.left - dragState.dx));
+    const y = Math.max(0, Math.min(rect.height - height, event.clientY - rect.top - dragState.dy));
+    if (dragState.type === 'qr') {
+      const padding = plateInput.checked ? Number(platePaddingInput.value || 0) : 0;
+      qrPosition = { x: (x + padding) / rect.width, y: (y + padding) / rect.height };
+    }
+    else labelPosition = { x: x / rect.width, y: y / rect.height };
+    updateComposition();
+  });
+  const stopDrag = () => { dragState = null; delete stage.dataset.dragging; };
+  stage.addEventListener('pointerup', stopDrag);
+  stage.addEventListener('pointercancel', stopDrag);
+  window.addEventListener('resize', updateComposition);
+  if (typeof ResizeObserver !== 'undefined' && stage.parentElement) {
+    new ResizeObserver(updateComposition).observe(stage.parentElement);
+  }
+  backgroundPreset?.addEventListener('change', () => {
+    if (backgroundPreset.value === 'upload') {
+      backgroundPreset.value = activeBackground;
+      backgroundUpload?.click();
+      return;
+    }
+    activeBackground = backgroundPreset.value;
+    updateComposition();
+  });
+  backgroundUpload?.addEventListener('change', event => {
+    const file = event.target.files?.[0];
+    if (!file) { backgroundPreset.value = activeBackground; return; }
+    if (!file.type.startsWith('image/')) { backgroundUpload.value = ''; backgroundPreset.value = activeBackground; showAlert('error', 'Unsupported file', 'Choose an image file for the background.'); return; }
+    if (file.size > 10 * 1024 * 1024) { backgroundUpload.value = ''; backgroundPreset.value = activeBackground; showAlert('error', 'File too large', 'Background images must be smaller than 10MB.'); return; }
+    if (qrBackgroundImageUrl.startsWith('blob:')) URL.revokeObjectURL(qrBackgroundImageUrl);
+    qrBackgroundImageUrl = URL.createObjectURL(file);
+    activeBackground = 'upload';
+    backgroundPreset.value = 'upload';
+    updateComposition();
+  });
 
   presetsContainer?.addEventListener('click', (e) => {
     const presetBtn = e.target.closest('[data-preset]');
     if (!presetBtn) return;
     const presets = {
-      dark: { fg: '#000000', bg: '#ffffff', dot: 'rounded', corner: 'extra-rounded' },
-      vibrant: { fg: '#7c3aed', bg: '#fafafa', dot: 'square', corner: 'square' },
-      neon: { fg: '#10b981', bg: '#0f172a', dot: 'dots', corner: 'dot' },
-      elegant: { fg: '#b45309', bg: '#fef3c7', dot: 'classy-rounded', corner: 'extra-rounded' },
-      corporate: { fg: '#1d4ed8', bg: '#f8fafc', dot: 'square', corner: 'square' },
-      minimal: { fg: '#111111', bg: '#ffffff', dot: 'square', corner: 'square' }
+      dark: { fg: '#111111', bg: '#ffffff', dot: 'rounded', corner: 'extra-rounded', layout: 'standee', label: 'SCAN TO CONNECT', text: '#f8fafc' },
+      vibrant: { fg: '#7c3aed', bg: '#fafafa', dot: 'square', corner: 'square', layout: 'flyer', label: 'LET’S CONNECT', text: '#f5d0fe' },
+      neon: { fg: '#10b981', bg: '#0f172a', dot: 'dots', corner: 'dot', layout: 'standee', label: 'SCAN TO CONNECT', text: '#a7f3d0' },
+      elegant: { fg: '#b45309', bg: '#fef3c7', dot: 'classy-rounded', corner: 'extra-rounded', layout: 'card', label: 'YOUR DIGITAL CARD', text: '#fde68a' },
+      corporate: { fg: '#1d4ed8', bg: '#f8fafc', dot: 'square', corner: 'square', layout: 'flyer', label: 'CONNECT WITH ME', text: '#bfdbfe' },
+      minimal: { fg: '#111111', bg: '#ffffff', dot: 'square', corner: 'square', layout: 'card', label: 'YOUR DIGITAL CARD', text: '#ffffff' }
     };
     const p = presets[presetBtn.dataset.preset];
     if (!p) return;
     foregroundInput.value = p.fg; backgroundInput.value = p.bg; dotStyleInput.value = p.dot; cornerStyleInput.value = p.corner;
+    activeBackground = p.layout; backgroundPreset.value = p.layout; labelInput.value = p.label; labelColorInput.value = p.text; qrPosition = null; labelPosition = { x: .08, y: .12 };
     foregroundText.textContent = p.fg; backgroundText.textContent = p.bg; renderQR();
   });
 
@@ -939,15 +1518,158 @@ function setupQRCodeListeners(url) {
   document.getElementById('imageUploadArea')?.addEventListener('click', () => { logoInput?.click(); });
   const refresh = () => {
     if (uploadedimageUrl) { URL.revokeObjectURL(uploadedimageUrl); uploadedimageUrl = null; }
+    if (qrBackgroundImageUrl.startsWith('blob:')) URL.revokeObjectURL(qrBackgroundImageUrl);
+    qrBackgroundImageUrl = '';
     logoInput.value = ''; logoPreviewContainer.innerHTML = `<span class="text-xs text-gray-500"><i class="fas fa-image"></i></span>`;
-    logoFileName.textContent = 'PNG, JPG recommended (max 2MB)'; renderQR();
+    logoFileName.textContent = 'PNG, JPG recommended (max 2MB)';
+    backgroundUpload.value = ''; backgroundPreset.value = 'card'; activeBackground = 'card'; qrPosition = null; labelPosition = { x: .08, y: .12 }; labelInput.value = 'YOUR DIGITAL CARD'; labelColorInput.value = '#f8fafc';
+    placementInput.value = 'center'; scaleInput.value = '48'; plateInput.checked = true; platePaddingInput.value = '12';
+    foregroundInput.value = '#111111'; backgroundInput.value = '#ffffff'; dotStyleInput.value = 'rounded'; cornerStyleInput.value = 'extra-rounded';
+    foregroundText.textContent = '#111111'; backgroundText.textContent = '#ffffff'; renderQR();
   };
   refreshBtn?.addEventListener('click', refresh);
-  downloadBtn.addEventListener('click', () => {
-    if (qrCodeInstance) { qrCodeInstance.download({ name: `QRCode-${state.profileData?.id || 'profile'}`, extension: 'png' }); }
-    else { showAlert('error', 'Error', 'QR Code not generated yet.'); }
+  downloadBtn.addEventListener('click', async () => {
+    if (!qrCodeInstance) { showAlert('error', 'Error', 'QR Code not generated yet.'); return; }
+    if (warning?.textContent.includes('overlaps')) { showAlert('error', 'Move the label first', 'The canvas label overlaps the QR quiet zone. Drag the label clear of the QR, then export.'); return; }
+    try {
+      await downloadCompositedQr_({ QRStyling, getOptions, sourceForBackground, activeBackground, scaleInput, placementInput, plateInput, platePaddingInput, backgroundInput, stage, qrPosition, labelText: labelInput.value.trim(), labelPosition, labelColor: labelColorInput.value });
+    } catch (error) {
+      console.error('QR export failed:', error);
+      showAlert('error', 'Export failed', 'The QR preview is still available. Try another image or export again.');
+    }
   });
   renderQR();
+}
+
+function makeQrPresetImage_(kind) {
+  const dimensions = kind === 'standee' ? [600, 1067] : kind === 'flyer' ? [800, 1000] : [1000, 750];
+  const [width, height] = dimensions;
+  const accent = kind === 'flyer' ? '#7c3aed' : kind === 'standee' ? '#10b981' : '#2563eb';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><linearGradient id="b" x2="1" y2="1"><stop stop-color="#10233f"/><stop offset="1" stop-color="#17233d"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#b)"/><circle cx="85%" cy="18%" r="18%" fill="${accent}" opacity=".22"/><path d="M0 ${height * .7} Q${width * .5} ${height * .62} ${width} ${height * .74} V${height} H0Z" fill="${accent}" opacity=".12"/><line x1="8%" y1="92%" x2="92%" y2="92%" stroke="${accent}" stroke-width="4" opacity=".7"/></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+function qrContrastRatio_(foreground, background) {
+  const luminance = color => {
+    const raw = String(color || '').replace('#', '');
+    const full = raw.length === 3 ? raw.split('').map(char => char + char).join('') : raw;
+    const channels = [0, 2, 4].map(index => parseInt(full.slice(index, index + 2), 16) / 255).map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
+    return .2126 * channels[0] + .7152 * channels[1] + .0722 * channels[2];
+  };
+  const a = luminance(foreground), b = luminance(background);
+  return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+}
+
+async function loadQrImage_(source) {
+  if (!source) return null;
+  const image = new Image();
+  await new Promise((resolve, reject) => {
+    image.onload = resolve;
+    image.onerror = reject;
+    image.src = source;
+  });
+  return image;
+}
+
+function calculateQrPlacement_(width, height, scale, placement, platePadding = 0) {
+  const size = Math.round(Math.min(width, height) * (Number(scale || 48) / 100));
+  const safe = Math.round(Math.min(width, height) * .06);
+  const x = placement === 'bottom-right'
+    ? width - size - safe - platePadding
+    : Math.round((width - size) / 2);
+  const y = placement === 'center'
+    ? Math.round((height - size) / 2)
+    : height - size - safe - platePadding;
+  return { x, y, size, safe, platePadding };
+}
+
+async function downloadCompositedQr_({ QRStyling, getOptions, sourceForBackground, activeBackground, scaleInput, placementInput, plateInput, platePaddingInput, backgroundInput, stage, qrPosition, labelText, labelPosition, labelColor }) {
+  const layouts = { none: [1200, 1200], card: [1200, 900], flyer: [1080, 1350], standee: [900, 1601] };
+  let [width, height] = layouts[activeBackground] || [1080, 1350];
+  const source = sourceForBackground();
+  const background = source ? await loadQrImage_(source) : null;
+  if (activeBackground === 'upload' && background) {
+    const ratio = background.naturalWidth / background.naturalHeight;
+    if (ratio >= 1) { width = 1600; height = Math.round(width / ratio); }
+    else { height = 1800; width = Math.round(height * ratio); }
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = width; canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Canvas context unavailable');
+  if (!background) {
+    const radius = Math.hypot(width * .5, height * .58) * .7;
+    const gradient = context.createRadialGradient(width * .5, height * .42, 0, width * .5, height * .42, radius);
+    gradient.addColorStop(0, '#1b2b43');
+    gradient.addColorStop(1, '#111827');
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, width, height);
+  } else {
+    context.fillStyle = '#172033';
+    context.fillRect(0, 0, width, height);
+    const factor = Math.max(width / background.naturalWidth, height / background.naturalHeight);
+    const drawWidth = background.naturalWidth * factor, drawHeight = background.naturalHeight * factor;
+    context.drawImage(background, (width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight);
+  }
+  const frameScale = width / Math.max(1, stage.clientWidth);
+  const frameInset = 7 * frameScale;
+  const frameRadius = 18 * frameScale;
+  context.save();
+  context.strokeStyle = 'rgba(255,255,255,.025)';
+  context.lineWidth = frameInset;
+  context.beginPath();
+  if (context.roundRect) context.roundRect(frameInset / 2, frameInset / 2, width - frameInset, height - frameInset, Math.max(0, frameRadius - frameInset / 2));
+  else context.rect(frameInset / 2, frameInset / 2, width - frameInset, height - frameInset);
+  context.stroke();
+  context.restore();
+  const previewShortEdge = Math.max(1, Math.min(stage.clientWidth, stage.clientHeight));
+  const platePadding = plateInput.checked ? Math.round(Number(platePaddingInput.value) * Math.min(width, height) / previewShortEdge) : 0;
+  const placement = calculateQrPlacement_(width, height, scaleInput.value, placementInput.value, platePadding);
+  if (qrPosition) { placement.x = Math.round(qrPosition.x * width); placement.y = Math.round(qrPosition.y * height); }
+  const { x, y, size } = placement;
+  if (labelText) {
+    const labelX = Math.round(labelPosition.x * width);
+    const labelY = Math.round(labelPosition.y * height);
+    context.fillStyle = labelColor || '#ffffff';
+    context.font = `700 ${Math.max(18, Math.round(width * .055))}px Arial, sans-serif`;
+    context.textBaseline = 'top';
+    context.shadowColor = 'rgba(0,0,0,.55)'; context.shadowBlur = Math.round(width * .013); context.shadowOffsetY = Math.round(width * .003);
+    context.fillText(labelText, labelX, labelY, Math.max(40, width - labelX - Math.round(width * .08)));
+    context.shadowColor = 'transparent'; context.shadowBlur = 0; context.shadowOffsetY = 0;
+  }
+  if (plateInput.checked) {
+    context.fillStyle = backgroundInput.value || '#ffffff';
+    context.shadowColor = 'rgba(0,0,0,.28)'; context.shadowBlur = Math.round(width * .012);
+    context.beginPath();
+    const cornerRadius = Math.round(size * .038);
+    if (context.roundRect) context.roundRect(x - platePadding, y - platePadding, size + platePadding * 2, size + platePadding * 2, cornerRadius);
+    else context.rect(x - platePadding, y - platePadding, size + platePadding * 2, size + platePadding * 2);
+    context.fill(); context.shadowBlur = 0;
+  }
+  const baseOptions = getOptions();
+  const exportOptions = {
+    ...baseOptions,
+    width: size,
+    height: size,
+    margin: Math.max(1, Math.round(size * (baseOptions.margin / baseOptions.width))),
+    imageOptions: {
+      ...baseOptions.imageOptions,
+      margin: Math.max(1, Math.round(size * (baseOptions.imageOptions.margin / baseOptions.width)))
+    }
+  };
+  const rawQr = await new QRStyling(exportOptions).getRawData('png');
+  const qrUrl = URL.createObjectURL(rawQr);
+  try {
+    const qrImage = await loadQrImage_(qrUrl);
+    context.drawImage(qrImage, x, y, size, size);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error('PNG encoding failed');
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `QRCode-${state.profileData?.id || 'profile'}.png`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  } finally { URL.revokeObjectURL(qrUrl); }
 }
 
 // ═══════════════════════════════════════════════════════════════

@@ -12,14 +12,14 @@ export const TEMPLATES = [
 ];
 
 export const TEMPLATE_META = [
-  { id: 'classic',   label: 'Classic',   glyph: '▭' },
-  { id: 'hero',      label: 'Hero',      glyph: '◠' },
-  { id: 'split',     label: 'Split',     glyph: '◫' },
-  { id: 'minimal',   label: 'Minimal',   glyph: '···' },
-  { id: 'editorial', label: 'Editorial', glyph: 'Aa' },
-  { id: 'bento',     label: 'Bento',     glyph: '⊞' },
-  { id: 'poster',    label: 'Poster',    glyph: 'P' },
-  { id: 'compact',   label: 'Compact',   glyph: '▤' },
+  { id: 'classic',   label: 'Classic',   glyph: 'fa-solid fa-id-card' },
+  { id: 'hero',      label: 'Hero',      glyph: 'fa-solid fa-panorama' },
+  { id: 'split',     label: 'Split',     glyph: 'fa-solid fa-table-columns' },
+  { id: 'minimal',   label: 'Minimal',   glyph: 'fa-solid fa-align-center' },
+  { id: 'editorial', label: 'Editorial', glyph: 'fa-solid fa-newspaper' },
+  { id: 'bento',     label: 'Bento',     glyph: 'fa-solid fa-border-all' },
+  { id: 'poster',    label: 'Poster',    glyph: 'fa-solid fa-rectangle-ad' },
+  { id: 'compact',   label: 'Compact',   glyph: 'fa-solid fa-grip-lines' },
 ];
 
 const DEFAULT_PIC = 'https://tccards.tn/Assets/default.png';
@@ -82,13 +82,181 @@ export function renderCardHtml(profile, options = {}) {
     ...profile,
     profilePic: profile?.profilePic || DEFAULT_PIC,
   };
-  return RENDERERS[id](safeProfile, {
+  const cardHtml = RENDERERS[id](safeProfile, {
     theme,
     accent: HEX.test(accent) ? accent : '',
     interactive,
     cardBlur: clampInt(cardBlur, 0, 40),
     cardOpacity: clampInt(cardOpacity, 10, 100),
   });
+  const closingTag = cardHtml.lastIndexOf('</div>');
+  const footerMarker = cardHtml.indexOf('data-profile-footer');
+  let devSettings = safeProfile?.devMode ?? safeProfile?.DevMode ?? {};
+  try { if (typeof devSettings === 'string') devSettings = JSON.parse(devSettings || '{}'); } catch { devSettings = {}; }
+  const linksMarker = cardHtml.indexOf('data-profile-links');
+  const linksStart = linksMarker >= 0 ? cardHtml.lastIndexOf('<div', linksMarker) : -1;
+  let linksEnd = -1;
+  if (linksStart !== -1) {
+    const tags = /<\/?div\b[^>]*>/gi;
+    tags.lastIndex = linksStart;
+    let depth = 0;
+    let match;
+    while ((match = tags.exec(cardHtml))) {
+      depth += match[0].startsWith('</') ? -1 : 1;
+      if (depth === 0) { linksEnd = tags.lastIndex; break; }
+    }
+  }
+  const profileAccent = HEX.test(accent) ? accent : '';
+  const endOfCard = footerMarker !== -1 ? cardHtml.lastIndexOf('<div', footerMarker) : closingTag;
+  const normalizePlacement = value => Number(value) === 1 ? 1 : 2;
+  const positionFor = value => value === 1 && linksStart !== -1 ? linksStart : linksEnd !== -1 ? linksEnd : endOfCard;
+  const legacyAnalyticsFirst = Number(devSettings.widgetOrder) === 2;
+  const items = [
+    {
+      kind: 'github',
+      order: Number(devSettings.githubOrder) || (legacyAnalyticsFirst ? 2 : 1),
+      sequence: 1,
+      position: normalizePlacement(devSettings.githubPlacement ?? devSettings.widgetPlacement),
+    },
+    {
+      kind: 'analytics',
+      order: Number(devSettings.analyticsOrder) || (legacyAnalyticsFirst ? 1 : 2),
+      sequence: 2,
+      position: normalizePlacement(devSettings.analyticsPlacement ?? devSettings.widgetPlacement),
+    },
+  ].map(item => ({
+    ...item,
+    html: developerWidgetsHtml(safeProfile, theme, interactive, profileAccent, item.kind),
+  })).filter(item => item.html);
+  // Insert later positions and order values first so final markup reads in the
+  // same order selected by the user.
+  items.sort((a, b) =>
+    positionFor(b.position) - positionFor(a.position)
+    || b.order - a.order
+    || b.sequence - a.sequence
+  );
+  let result = cardHtml;
+  for (const item of items) {
+    const at = positionFor(item.position);
+    if (at !== -1) result = result.slice(0, at) + item.html + result.slice(at);
+  }
+  return result;
+}
+
+export function developerWidgetsHtml(profile, theme = 'dark', interactive = true, profileAccent = '', onlyWidget = '') {
+  let settings = profile?.devMode ?? profile?.DevMode ?? {};
+  try { if (typeof settings === 'string') settings = JSON.parse(settings || '{}'); } catch { settings = {}; }
+  if (!settings?.enabled) return '';
+  const c = colorsForTheme(theme, {});
+  const paletteOptions = [
+    { name: 'green', color: '#39d353' },
+    { name: 'profile', color: HEX.test(profileAccent) ? profileAccent : '#3b82f6' },
+    { name: 'violet', color: '#a78bfa' },
+    { name: 'cyan', color: '#22d3ee' },
+  ];
+  const palette = paletteOptions[(Number(settings.colorTemplate) || 1) - 1] || paletteOptions[0];
+  const surfaceNumber = Number(settings.surfaceTemplate) || 1;
+  const surfaceTemplate = surfaceNumber === 2 ? 'surface-glass' : surfaceNumber === 3 ? 'surface-profile' : 'surface-solid';
+  const surfaceBackground = surfaceNumber === 3 ? c.itemBg : surfaceNumber === 2
+    ? (theme === 'light' ? 'rgba(255,255,255,.82)' : 'rgba(15,23,42,.82)')
+    : (theme === 'light' ? '#ffffff' : '#111827');
+  const surfaceBorder = surfaceNumber === 3 ? c.cardBorder : theme === 'light' ? 'rgba(15,23,42,.13)' : 'rgba(148,163,184,.2)';
+  const surface = `--dev-accent:${palette.color};background:${surfaceBackground};border:1px solid ${surfaceBorder};color:${c.text};`;
+  const widgets = [];
+  if (settings.githubEnabled && (!onlyWidget || onlyWidget === 'github')) {
+    const days = Array.isArray(profile.githubContributions) ? profile.githubContributions : [];
+    const byDate = new Map(days.map(day => [day.date, day]));
+    const today = new Date();
+    const monthsShown = Number(settings.calendarTemplate) === 2 ? 6 : 12;
+    const cutoff = new Date(today.getFullYear(), today.getMonth() - monthsShown + 1, 1);
+    const calendarEnd = new Date(today);
+    calendarEnd.setDate(calendarEnd.getDate() + (6 - ((calendarEnd.getDay() + 6) % 7)));
+    const start = new Date(cutoff);
+    start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+    const cellCount = Math.round((calendarEnd - start) / 86400000) + 1;
+    const weekCount = Math.ceil(cellCount / 7);
+    const compactCalendar = Number(settings.calendarTemplate) === 2;
+    const showWeekdayLabels = !compactCalendar && settings.showWeekdayLabels !== false;
+    const showCalendarLegend = !compactCalendar && settings.showCalendarLegend !== false;
+    const cellSize = compactCalendar ? 7 : 8;
+    const cellGap = 3;
+    const calendarWidth = weekCount * (cellSize + cellGap) - cellGap;
+    const cells = Array.from({ length: cellCount }, (_, index) => {
+      const date = new Date(start);
+      date.setDate(start.getDate() + index);
+      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+      const level = Math.max(0, Math.min(4, Number(byDate.get(key)?.level) || 0));
+      const count = Number(byDate.get(key)?.count) || 0;
+      const fitCellStyle = compactCalendar ? 'width:100%;height:100%;max-width:none;max-height:none;aspect-ratio:1;' : '';
+      return `<i class="dev-addon-cell level-${level}" title="${key}: ${count} contributions" style="--d:${Math.min(index * 2, 500)};${fitCellStyle}"></i>`;
+    }).join('');
+    const total = days.reduce((sum, day) => {
+      const date = new Date(`${day.date}T12:00:00`);
+      return date >= cutoff && date <= today ? sum + (Number(day.count) || 0) : sum;
+    }, 0);
+    const months = Array.from({ length: monthsShown }, (_, index) => {
+      const date = new Date(today.getFullYear(), today.getMonth() - monthsShown + 1 + index, 1);
+      const weekStart = Math.floor((date - start) / (7 * 86400000));
+      const weekOffset = compactCalendar
+        ? `${(weekStart / weekCount) * 100}%`
+        : `${weekStart * (cellSize + cellGap)}px`;
+      return `<span style="--dev-week-offset:${weekOffset};position:absolute;left:${weekOffset};white-space:nowrap">${date.toLocaleString(undefined, { month: 'short' })}</span>`;
+    }).join('');
+    const username = escapeHtml(settings.githubUsername || '');
+    const showUsername = settings.showGithubUsername !== false;
+    const message = days.length
+      ? [showUsername && username ? `@${username}` : '', compactCalendar ? '' : `Last ${monthsShown} months`].filter(Boolean).join(' · ')
+      : (interactive ? (username ? 'Loading GitHub contributions…' : 'Add a GitHub username to show activity.') : 'Enter a GitHub username to load the live calendar.');
+    const messageMarkup = message ? `<p class="dev-addon-meta">${message}</p>` : '';
+    const calendarTemplate = compactCalendar ? 'compact' : 'full';
+    const weekdays = `<div class="dev-addon-weekdays" aria-hidden="true"><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span><span></span></div>`;
+    const legend = `<div class="dev-addon-foot"><span>Last ${monthsShown} months</span><span class="dev-addon-legend">Less <i class="level-0"></i><i class="level-1"></i><i class="level-2"></i><i class="level-3"></i><i class="level-4"></i> More</span></div>`;
+    const totalMarkup = settings.showContributionTotal === false ? '' : `<span>${total.toLocaleString()} contributions</span>`;
+    const compactMonthStyle = compactCalendar ? 'position:relative;display:block;width:100%;min-width:100%;height:12px;' : '';
+    const monthMarkup = settings.showCalendarMonths === false ? '' : `<div class="dev-addon-months" style="--dev-months:${monthsShown};--dev-weeks:${weekCount};--dev-calendar-width:${calendarWidth}px;--dev-cell-size:${cellSize}px;--dev-cell-gap:${cellGap}px;${compactMonthStyle}">${months}</div>`;
+    const weekdayMarkup = showWeekdayLabels ? weekdays : '';
+    const legendMarkup = showCalendarLegend ? legend : '';
+    const weekdayClass = weekdayMarkup ? '' : 'no-weekdays';
+    const monthClass = monthMarkup ? '' : 'no-months';
+    const compactGridStyle = compactCalendar
+      ? `width:100%;min-width:100%;aspect-ratio:${weekCount}/7;grid-template-columns:repeat(${weekCount},minmax(0,1fr));grid-template-rows:repeat(7,minmax(0,1fr));grid-auto-columns:auto;gap:clamp(1px,.6vw,3px);overflow:visible;`
+      : '';
+    widgets.push(`<section class="dev-addon-card" style="${surface}width:100%;max-width:100%;min-width:0;box-sizing:border-box;" aria-label="GitHub contribution calendar"><div class="dev-addon-head"><strong><i class="fa-brands fa-github" aria-hidden="true"></i> GitHub activity</strong>${totalMarkup}</div>${messageMarkup}<div class="dev-addon-calendar ${calendarTemplate} ${weekdayClass} ${monthClass}" style="width:100%;min-width:0;box-sizing:border-box;">${weekdayMarkup}<div class="dev-addon-calendar-scroll" style="width:100%;min-width:0;box-sizing:border-box;--dev-weeks:${weekCount};--dev-calendar-width:${calendarWidth}px;--dev-cell-size:${cellSize}px;--dev-cell-gap:${cellGap}px">${monthMarkup}<div class="dev-addon-grid ${calendarTemplate}" style="--dev-weeks:${weekCount};${compactGridStyle}" aria-label="GitHub contribution calendar">${days.length ? cells : ''}</div></div></div>${legendMarkup}</section>`);
+  }
+  if (settings.analyticsEnabled && (!onlyWidget || onlyWidget === 'analytics')) {
+    const sample = !interactive;
+    const summary = profile.analyticsSummary;
+    const hasSummary = summary && typeof summary === 'object';
+    const views = sample ? '1,284' : hasSummary ? Number(summary.profileViews || 0).toLocaleString() : '—';
+    const taps = sample ? '96' : hasSummary ? Number(summary.linkTaps || 0).toLocaleString() : '—';
+    const rate = sample ? 7.5 : hasSummary ? Number(summary.tapRate || 0) : null;
+    const rateLabel = rate === null ? '—' : `${rate.toFixed(1)}%`;
+    const metrics = [];
+    if (settings.showViews !== false) metrics.push([views, 'Profile views']);
+    if (settings.showLinkTaps !== false) metrics.push([taps, 'Link taps']);
+    if (settings.showTapRate !== false) metrics.push([rateLabel, 'Tap rate']);
+    const templateNumber = Number(settings.analyticsTemplate) || 1;
+    const analyticsTemplate = templateNumber === 2 ? 'minimal' : templateNumber === 3 ? 'spotlight' : 'summary';
+    const spotlightMetric = metrics[0] || ['—', 'No metrics selected'];
+    const body = !metrics.length
+      ? '<p class="dev-addon-empty">Select an analytics metric in settings.</p>'
+      : analyticsTemplate === 'spotlight'
+        ? `<div class="dev-addon-spotlight"><div><strong>${spotlightMetric[0]}</strong><span>${spotlightMetric[1]}</span></div><div class="dev-addon-spotlight-side">${metrics.slice(1).map(([value, label]) => `<span><strong>${value}</strong> ${label}</span>`).join('')}</div></div>`
+        : `<div class="dev-addon-stats" style="--dev-metric-count:${metrics.length}">${metrics.map(([value, label]) => `<div><strong>${value}</strong><span>${label}</span></div>`).join('')}</div>`;
+    const barWidth = rate === null ? 0 : Math.max(0, Math.min(100, rate));
+    const periodDays = sample ? Number(settings.analyticsPeriod) || 30 : Number(summary?.periodDays) || Number(settings.analyticsPeriod) || 30;
+    const periodMarkup = settings.showAnalyticsPeriod === false ? '' : `<span>${sample ? `Example values · ${periodDays} days` : `Last ${periodDays} days`}</span>`;
+    const rateBar = analyticsTemplate === 'summary' && settings.showTapRate !== false ? `<div class="dev-addon-bar" aria-label="Tap rate ${rateLabel}"><i style="width:${barWidth}%"></i></div>` : '';
+    widgets.push(`<section class="dev-addon-card ${analyticsTemplate}" style="${surface}width:100%;max-width:100%;min-width:0;box-sizing:border-box;" aria-label="Profile analytics"><div class="dev-addon-head"><strong><i class="fa-solid fa-chart-simple" aria-hidden="true"></i> Profile analytics</strong>${periodMarkup}</div>${body}${rateBar}</section>`);
+  }
+  const compactLayout = settings.githubEnabled && Number(settings.calendarTemplate) === 2;
+  if (!onlyWidget) {
+    const legacyAnalyticsFirst = Number(settings.widgetOrder) === 2;
+    const githubOrder = Number(settings.githubOrder) || (legacyAnalyticsFirst ? 2 : 1);
+    const analyticsOrder = Number(settings.analyticsOrder) || (legacyAnalyticsFirst ? 1 : 2);
+    if (analyticsOrder < githubOrder) widgets.reverse();
+  }
+  return widgets.length ? `<div class="dev-addons-grid layout-stacked ${compactLayout ? 'calendar-compact' : 'calendar-full'} ${surfaceTemplate} palette-${palette.name}" style="display:grid;width:100%;max-width:100%;min-width:0;grid-template-columns:minmax(0,1fr);box-sizing:border-box;">${widgets.join('')}</div>` : '';
 }
 
 /* ── Internal helpers ─────────────────────────────────────── */
@@ -222,24 +390,24 @@ function socialRows(links, theme, variant = 'stack', interactive = true, tileSty
   const inert = interactive ? '' : 'pointer-events:none;cursor:default;';
 
   if (variant === 'chips') {
-    return `<div class="flex flex-wrap justify-center gap-2">${items
+    return `<div data-profile-links class="flex flex-wrap justify-center gap-2">${items
       .map((it) => `<a ${hrefAttr(it)} class="inline-flex items-center gap-2 px-3 py-2 rounded-full text-sm transition-colors" style="background:${c.itemBg};color:${text};${inert}">${iconFor(it.domain)}<span>${escapeHtml(it.domain)}</span></a>`)
       .join('')}</div>`;
   }
 
   if (variant === 'grid') {
-    return `<div class="col-span-2 grid grid-cols-2 gap-2">${items
+    return `<div data-profile-links class="col-span-2 grid grid-cols-2 gap-2">${items
       .map((it) => `<a ${hrefAttr(it)} class="flex flex-col justify-between gap-2 p-4 rounded-2xl transition-colors" style="min-height:92px;${tileStyle || `background:${c.itemBg};`}color:${text};${inert}">${iconFor(it.domain)}<span class="text-xs font-medium truncate">${escapeHtml(it.domain)}</span></a>`)
       .join('')}</div>`;
   }
 
   if (variant === 'grid-compact') {
-    return `<div class="grid grid-cols-2 gap-1.5">${items
+    return `<div data-profile-links class="grid grid-cols-2 gap-1.5">${items
       .map((it) => `<a ${hrefAttr(it)} class="flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs truncate transition-colors" style="background:${c.itemBg};color:${text};${inert}">${iconFor(it.domain)}<span class="truncate">${escapeHtml(it.domain)}</span></a>`)
       .join('')}</div>`;
   }
 
-  return `<div class="flex flex-col gap-2">${items
+  return `<div data-profile-links class="flex flex-col gap-2">${items
     .map((it) => `<a ${hrefAttr(it)} class="flex items-center gap-3 px-4 py-3 rounded-xl text-sm transition-transform" style="background:${c.itemBg};color:${text};${interactive ? 'will-change:transform;' : inert}">${iconFor(it.domain)}<span>${escapeHtml(it.domain)}</span></a>`)
     .join('')}</div>`;
 }
@@ -274,18 +442,18 @@ function footer(theme, variant = 'default') {
   const c = colorsForTheme(theme);
   const year = new Date().getFullYear();
   if (variant === 'tiny') {
-    return `<div class="mt-3 pt-3 text-center" style="font-size:10px;color:${c.sub};opacity:0.7;">
+    return `<div data-profile-footer class="mt-3 pt-3 text-center" style="font-size:10px;color:${c.sub};opacity:0.7;">
       Powered by Total Connect ${year}
     </div>`;
   }
   if (variant === 'inline') {
-    return `<div class="mt-4 pt-3 pb-4 px-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs" style="color:${c.sub};border-top:1px solid ${c.cardBorder};">
+    return `<div data-profile-footer class="mt-4 pt-3 pb-4 px-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs" style="color:${c.sub};border-top:1px solid ${c.cardBorder};">
       <a href="https://tccards.tn" class="hover:underline" style="color:${c.sub};">&copy; Total Connect ${year}</a>
       <span style="opacity:0.4;">·</span>
       <a href="https://plans.tccards.tn" target="_blank" style="color:#34d399;font-weight:500;">Get your Card</a>
     </div>`;
   }
-  return `<div class="mt-6 pt-4 flex flex-col items-center gap-2 text-xs" style="border-top:1px solid ${c.cardBorder};">
+  return `<div data-profile-footer class="mt-6 pt-4 flex flex-col items-center gap-2 text-xs" style="border-top:1px solid ${c.cardBorder};">
     <a href="https://tccards.tn" class="py-2 px-4 rounded-lg backdrop-blur-md" style="background:${c.itemBg};color:${c.sub};border:1px solid ${c.cardBorder};">Powered by &copy; Total Connect ${year}</a>
     <a href="https://plans.tccards.tn" target="_blank" class="py-2 px-4 rounded-lg font-medium" style="color:#34d399;">Get your Card</a>
   </div>`;
@@ -391,7 +559,7 @@ const RENDERERS = {
         </div>
         ${socialRows(p.socialLinks, theme, 'stack', interactive)}
         ${hasContact(p) ? `<div class="mt-4">${contactButton(p, theme, accent, interactive)}</div>` : ''}
-        <div class="mt-6 text-center text-xs" style="color:${c.sub};opacity:0.8;text-shadow:${shadow};">
+        <div data-profile-footer class="mt-6 text-center text-xs" style="color:${c.sub};opacity:0.8;text-shadow:${shadow};">
           Powered by Total Connect ${new Date().getFullYear()}
         </div>
       </div>`;
@@ -445,7 +613,7 @@ const RENDERERS = {
         </div>
         ${socialRows(p.socialLinks, theme, 'grid', interactive, tileStyle)}
         ${hasContact(p) ? `<div class="col-span-2">${contactButton(p, theme, accent, interactive, 'rounded-2xl')}</div>` : ''}
-        <div class="col-span-2 text-center text-xs py-2" style="color:${c.sub};opacity:0.7;">
+        <div data-profile-footer class="col-span-2 text-center text-xs py-2" style="color:${c.sub};opacity:0.7;">
           Powered by Total Connect ${new Date().getFullYear()}
         </div>
       </div>`;

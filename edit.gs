@@ -134,7 +134,8 @@ function handleProfileUpdate(email, updateData, previousProfilePic, plan) {
     SOCIAL_LINKS:     findColumn_(headers, 'social links', 'sociallinks', 'social_links'),
     PROFILE_PIC:      findColumn_(headers, 'profile picture url', 'profile picture', 'profile pic', 'profilepic', 'profile_pic', 'image'),
     TIMESTAMP:        findColumn_(headers, 'timestamp', 'date'),
-    STYLE:            findColumn_(headers, 'selected style', 'style')
+    STYLE:            findColumn_(headers, 'selected style', 'style'),
+    DEV_MODE:         findColumn_(headers, 'DevMode', 'developer mode')
   };
 
   console.log('Column match:', JSON.stringify(COLUMNS));
@@ -176,6 +177,7 @@ function handleProfileUpdate(email, updateData, previousProfilePic, plan) {
       'socialLinks');
   }
   trySet(COLUMNS.STYLE,            updateData.style,            'style');
+  trySet(COLUMNS.DEV_MODE,         updateData.devMode,          'devMode');
 
   if (skipped.length) throw new Error('SCHEMA_MISMATCH: missing columns for ' + skipped.join(', '));
 
@@ -250,6 +252,9 @@ function validateProfileUpdate_(data) {
   if (data.profilePic && !/^https?:\/\//i.test(data.profilePic)) throw new Error('INVALID_PROFILE_PICTURE_URL');
   if (data.style !== undefined && !STYLE_RE_.test(data.style)) {
     throw new Error('INVALID_STYLE');
+  }
+  if (data.devMode !== undefined && (typeof data.devMode !== 'string' || data.devMode.length > 1500)) {
+    throw new Error('INVALID_DEVELOPER_SETTINGS');
   }
   if (data.socialLinks !== undefined) {
     if (!Array.isArray(data.socialLinks) || data.socialLinks.length > 6) throw new Error('INVALID_SOCIAL_LINKS');

@@ -1,21 +1,29 @@
 import { CONFIG, DOM, state } from './config.js';
+import { parseStyleParams } from './renderer.js';
 
 const ANALYTICS_METRICS = [
   { label: 'Profile visits', id: 'totalVisits', key: 'visits', icon: 'fa-eye', tone: 'text-sky-300', note: 'People who opened your profile' },
-  { label: 'Link clicks', id: 'totalLinkClicks', key: 'link_clicks', icon: 'fa-arrow-pointer', tone: 'text-emerald-300', note: 'Clicks on your profile links' },
-  { label: 'Contact saves', id: 'totalSaves', key: 'saves', icon: 'fa-address-card', tone: 'text-amber-300', note: 'Contacts saved from your card' },
-  { label: 'Contact actions', id: 'totalContactActions', key: 'contact_actions', icon: 'fa-address-book', tone: 'text-orange-300', note: 'Email, phone, and location taps' },
-  { label: 'Shares', id: 'totalShares', key: 'shares', icon: 'fa-share-nodes', tone: 'text-violet-300', note: 'Times your profile was shared' },
-  { label: 'Copies', id: 'totalCopies', key: 'copies', icon: 'fa-copy', tone: 'text-cyan-300', note: 'Contact details copied' }
+  { label: 'Link clicks', id: 'totalLinkClicks', key: 'link_clicks', icon: 'fa-arrow-pointer', tone: 'text-sky-300', note: 'Clicks on your profile links' },
+  { label: 'Contact saves', id: 'totalSaves', key: 'saves', icon: 'fa-address-card', tone: 'text-sky-300', note: 'Contacts saved from your card' },
+  { label: 'Shares', id: 'totalShares', key: 'shares', icon: 'fa-share-nodes', tone: 'text-sky-300', note: 'Times your profile was shared' },
+  { label: 'Copies', id: 'totalCopies', key: 'copies', icon: 'fa-copy', tone: 'text-sky-300', note: 'Contact details copied' }
+];
+
+const CONTACT_ACTIONS = [
+  { label: 'Phone', key: 'phone', id: 'contactPhoneCount', icon: 'fa-phone' },
+  { label: 'Email', key: 'email', id: 'contactEmailCount', icon: 'fa-envelope' },
+  { label: 'Address', key: 'location', id: 'contactLocationCount', icon: 'fa-location-dot' }
 ];
 
 const CACHE_KEY = 'tccards_analytics_cache';
+let currentAnalyticsStats = null;
+let goalHintTimer = null;
 
 export function renderAnalyticsSection() {
   if (state.profileData?.plan !== 'standard') {
     DOM.profileEditor.innerHTML = `
       <section class="dashboard-view-shell space-y-6" aria-labelledby="analyticsUpgradeHeading">
-        <div class="overflow-hidden rounded-3xl border border-blue-400/20 bg-gradient-to-br from-slate-900 via-slate-900 to-blue-950 p-6 md:p-8 shadow-2xl">
+        <div class="analytics-upgrade-panel overflow-hidden rounded-3xl p-6 md:p-8">
           <div class="flex flex-wrap items-start justify-between gap-5">
             <div class="max-w-2xl">
               <span class="inline-flex items-center gap-2 rounded-full border border-blue-300/20 bg-blue-300/10 px-3 py-1 text-xs font-medium text-blue-200"><i class="fas fa-lock" aria-hidden="true"></i> Standard feature</span>
@@ -37,14 +45,13 @@ export function renderAnalyticsSection() {
 
   DOM.profileEditor.innerHTML = `
     <section class="dashboard-view-shell space-y-5" aria-labelledby="analyticsHeading">
-      <header class="analytics-hero relative overflow-hidden rounded-3xl border border-blue-300/15 bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 p-4 sm:p-6 md:p-8 shadow-xl">
-        <div class="pointer-events-none absolute -right-12 -top-20 h-64 w-64 rounded-full bg-blue-500/10 blur-3xl" aria-hidden="true"></div>
+      <header class="analytics-hero relative overflow-hidden rounded-3xl p-4 sm:p-6 md:p-8">
         <div class="relative flex flex-wrap items-start justify-between gap-5">
           <div>
             <h2 id="analyticsHeading" class="mt-3 text-2xl font-semibold tracking-tight text-white sm:mt-4 sm:text-3xl md:text-4xl">Your profile, in focus.</h2>
             <p class="mt-2 max-w-xl text-xs leading-5 text-slate-300 sm:text-sm sm:leading-6">A clear view of visits, link activity, and the ways people connect with you.</p>
           </div>
-          <button type="button" id="refreshAnalyticsBtn" class="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[.06] px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:border-white/25 hover:bg-white/10 disabled:cursor-wait disabled:opacity-60"><i class="fas fa-rotate" aria-hidden="true"></i><span>Refresh</span></button>
+          <div class="flex flex-wrap gap-2"><button type="button" id="shareAchievementBtn" class="analytics-refresh-button inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition"><i class="fas fa-medal" aria-hidden="true"></i><span>Share achievement</span></button><button type="button" id="refreshAnalyticsBtn" class="analytics-refresh-button inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition disabled:cursor-wait disabled:opacity-60"><i class="fas fa-rotate" aria-hidden="true"></i><span>Refresh</span></button></div>
         </div>
       </header>
 
@@ -61,11 +68,13 @@ export function renderAnalyticsSection() {
 
       <!-- Content -->
       <div id="analyticsContent" class="hidden space-y-5">
-        <div class="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-3">
-          ${ANALYTICS_METRICS.map(renderMetricCard_).join('')}
+        <div class="analytics-kpi-grid">
+          ${[ANALYTICS_METRICS[0], ANALYTICS_METRICS[1], ANALYTICS_METRICS[2], ANALYTICS_METRICS[3]].map(renderMetricCard_).join('')}
         </div>
+        ${renderDirectActions_()}
+        <section id="analyticsProgressPanel" class="analytics-progress-panel" aria-label="Networking score and achievements"></section>
         <div class="grid grid-cols-1 gap-5 xl:grid-cols-5">
-          <section class="analytics-panel rounded-2xl border border-slate-700/70 bg-slate-900/70 p-3 sm:rounded-2xl sm:p-5 md:p-6 xl:col-span-3" aria-labelledby="analyticsDailyHeading">
+          <section class="analytics-panel rounded-2xl border p-3 sm:rounded-2xl sm:p-5 md:p-6 xl:col-span-3" aria-labelledby="analyticsDailyHeading">
             <div class="flex flex-wrap items-start justify-between gap-2 sm:gap-3">
               <div><h3 id="analyticsDailyHeading" class="text-base font-semibold text-white">Daily activity</h3><p class="mt-1 text-xs text-slate-400">Visits and link clicks · last 30 days</p></div>
               <div class="flex items-center gap-4 text-xs text-slate-400"><span class="inline-flex items-center gap-1.5"><i class="h-2 w-2 rounded-full bg-sky-400"></i>Visits</span><span class="inline-flex items-center gap-1.5"><i class="h-2 w-2 rounded-full bg-emerald-400"></i>Link clicks</span></div>
@@ -73,12 +82,13 @@ export function renderAnalyticsSection() {
             <div id="analyticsDailyChart" class="mt-3 w-full sm:mt-5" role="img" aria-label="Daily profile visits and link clicks for the last 30 days"></div>
             <p id="analyticsPeakDate" class="analytics-peak-caption mt-2 text-xs text-slate-400 inline-flex flex-wrap items-center gap-1" aria-live="polite"></p>
           </section>
-          <section class="analytics-panel rounded-2xl border border-slate-700/70 bg-slate-900/70 p-3 sm:rounded-2xl sm:p-5 md:p-6 xl:col-span-2" aria-labelledby="analyticsLinksHeading">
+          <section class="analytics-panel rounded-2xl border p-3 sm:rounded-2xl sm:p-5 md:p-6 xl:col-span-2" aria-labelledby="analyticsLinksHeading">
             <div><h3 id="analyticsLinksHeading" class="text-base font-semibold text-white">Popular links</h3><p class="mt-1 text-xs text-slate-400">Domains people clicked most</p></div>
             <div id="topLinksList" class="mt-5 space-y-4"></div>
           </section>
         </div>
         <p id="analyticsUpdatedAt" class="text-right text-xs text-slate-500" aria-live="polite"></p>
+        ${renderAchievementPublisher_()}
       </div>
     </section>`;
 
@@ -86,6 +96,7 @@ export function renderAnalyticsSection() {
     sessionStorage.removeItem(CACHE_KEY);
     void fetchAndRenderAnalytics_();
   });
+  bindAchievementPublisher_();
 
   // Check Cache first
   let cachedData = null;
@@ -104,11 +115,402 @@ export function renderAnalyticsSection() {
 }
 
 function renderMetricCard_(metric) {
-  return `<article class="analytics-metric-card group rounded-2xl border border-slate-700/70 bg-slate-900/70 p-4 md:p-5 transition duration-200 hover:-translate-y-0.5 hover:border-slate-600 hover:bg-slate-900">
-    <div class="flex items-start justify-between gap-3"><div><p class="text-sm font-medium text-slate-300">${metric.label}</p><p class="mt-1 text-[11px] leading-4 text-slate-500">${metric.note}</p></div><span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/[.05] ${metric.tone}"><i class="fas ${metric.icon}" aria-hidden="true"></i></span></div>
+  return `<article class="analytics-metric-card group rounded-2xl border p-4 md:p-5 transition duration-200 hover:-translate-y-0.5">
+    <div class="flex items-start justify-between gap-3"><div><p class="text-sm font-medium text-slate-300">${metric.label}</p><p class="mt-1 text-[11px] leading-4 text-slate-500">${metric.note}</p></div><span class="analytics-metric-icon flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${metric.tone}"><i class="fas ${metric.icon}" aria-hidden="true"></i></span></div>
     <p id="${metric.id}" class="mt-5 text-3xl font-semibold tracking-tight text-white">—</p>
-    ${metric.key === 'contact_actions' ? '<p id="contactActionBreakdown" class="mt-1 text-[10px] leading-4 text-slate-500">Email 0 · Phone 0 · Location 0</p>' : ''}
   </article>`;
+}
+
+function renderDirectActions_() {
+  const copy = ANALYTICS_METRICS.find(metric => metric.key === 'copies');
+  const actions = [...CONTACT_ACTIONS, { label: 'Copies', key: copy.key, id: copy.id, icon: copy.icon }];
+  return `<section class="analytics-direct-actions analytics-panel" aria-labelledby="analyticsDirectHeading">
+    <div class="analytics-direct-heading"><div><h3 id="analyticsDirectHeading" class="text-sm font-semibold text-white">Direct actions</h3><p class="mt-1 text-xs text-slate-400">Ways people chose to connect or save your details</p></div><i class="fas fa-bolt" aria-hidden="true"></i></div>
+    <div class="analytics-direct-list" role="list" aria-label="Direct action totals">
+      ${actions.map(action => `<div class="analytics-direct-pill" role="listitem"><i class="fas ${action.icon}" aria-hidden="true"></i><span>${action.label}</span><strong id="${action.id}">—</strong></div>`).join('')}
+    </div>
+  </section>`;
+}
+
+function renderAchievementPublisher_() {
+  return `<div id="achievementPublisher" class="analytics-publisher-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="achievementPublisherHeading">
+    <section class="analytics-publisher" role="document">
+      <header class="analytics-publisher-header"><div><p class="analytics-eyebrow">Your progress, your choice</p><h3 id="achievementPublisherHeading">Share an achievement</h3></div><button type="button" class="analytics-publisher-close" data-publisher-close aria-label="Close publisher"><i class="fas fa-xmark" aria-hidden="true"></i></button></header>
+      <div class="analytics-publisher-controls">
+        <label>Timeframe<select id="achievementTimeframe"><option value="today">Today</option><option value="week">This week</option><option value="30days" selected>Last 30 days</option><option value="all">All time</option></select></label>
+        <label>Template<select id="achievementTemplate"><option value="minimal">Minimal Dark</option><option value="bento">Bento / Wrapped</option><option value="peak">Peak Day Trophy</option><option value="badge">Badge Unlocked</option></select></label>
+        <label>Format<select id="achievementAspect"><option value="square">Square · 1:1</option><option value="story">Story · 9:16</option></select></label>
+        <label>Image style<select id="achievementStyle"><option value="profile">Match profile style</option><option value="dark">Dark palette</option><option value="light">Light palette</option><option value="custom">Custom accent</option></select></label>
+        <label class="analytics-custom-accent">Accent color<input id="achievementAccent" type="color" value="${getProfileAchievementStyle_().accent}"></label>
+        <label class="analytics-privacy-toggle"><input id="achievementPrivate" type="checkbox"><span><strong>Tier / rank only</strong><small>Turn on to hide exact counts</small></span></label>
+      </div>
+      <p class="analytics-style-note">Profile matching uses your saved accent and light/dark palette. Background images stay out of the export.</p>
+      <div id="achievementPreview" class="analytics-publisher-preview" aria-live="polite"></div>
+      <p id="achievementCaption" class="analytics-caption"></p>
+      <div class="analytics-publisher-actions"><button type="button" id="copyAchievementCaption" class="analytics-secondary-button"><i class="fas fa-copy" aria-hidden="true"></i> Copy caption</button><button type="button" id="exportAchievementPng" class="analytics-primary-button"><i class="fas fa-download" aria-hidden="true"></i> Export PNG</button><button type="button" id="shareAchievementImage" class="analytics-secondary-button"><i class="fas fa-share-nodes" aria-hidden="true"></i> Share</button></div>
+    </section>
+  </div>`;
+}
+
+function bindAchievementPublisher_() {
+  const modal = document.getElementById('achievementPublisher');
+  if (!modal) return;
+  const openButton = document.getElementById('shareAchievementBtn');
+  const closePublisher = () => {
+    modal.classList.add('hidden');
+    openButton?.focus();
+  };
+  openButton?.addEventListener('click', () => {
+    modal.classList.remove('hidden');
+    updateAchievementPublisher_();
+    modal.querySelector('[data-publisher-close]')?.focus();
+  });
+  modal.addEventListener('click', event => {
+    if (event.target === modal || event.target.closest('[data-publisher-close]')) closePublisher();
+  });
+  modal.addEventListener('keydown', event => {
+    if (event.key === 'Escape') closePublisher();
+  });
+  document.getElementById('achievementAccent')?.addEventListener('input', updateAchievementPublisher_);
+  ['achievementTimeframe', 'achievementTemplate', 'achievementAspect', 'achievementStyle', 'achievementPrivate'].forEach(id => document.getElementById(id)?.addEventListener('change', updateAchievementPublisher_));
+  document.getElementById('copyAchievementCaption')?.addEventListener('click', async () => {
+    const caption = document.getElementById('achievementCaption')?.textContent || '';
+    if (!await copyText_(caption)) return;
+    const button = document.getElementById('copyAchievementCaption');
+    if (button) button.innerHTML = '<i class="fas fa-check" aria-hidden="true"></i> Copied';
+    setTimeout(() => { if (button) button.innerHTML = '<i class="fas fa-copy" aria-hidden="true"></i> Copy caption'; }, 1500);
+  });
+  document.getElementById('exportAchievementPng')?.addEventListener('click', async () => {
+    const blob = await renderAchievementPng_();
+    if (blob) downloadAchievement_(blob);
+  });
+  document.getElementById('shareAchievementImage')?.addEventListener('click', async () => {
+    const blob = await renderAchievementPng_();
+    if (!blob) return;
+    const file = new File([blob], 'tccards-achievement.png', { type: 'image/png' });
+    if (navigator.share && navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ title: 'My tccards achievement', text: document.getElementById('achievementCaption')?.textContent || '', files: [file] }); return; } catch (error) { if (error.name === 'AbortError') return; }
+    }
+    downloadAchievement_(blob);
+  });
+}
+
+async function copyText_(value) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch (_) {}
+  const field = document.createElement('textarea');
+  field.value = value;
+  field.setAttribute('readonly', '');
+  field.style.position = 'fixed';
+  field.style.opacity = '0';
+  document.body.appendChild(field);
+  field.select();
+  let copied = false;
+  try { copied = document.execCommand('copy'); } catch (_) {}
+  field.remove();
+  return copied;
+}
+
+function shareSummary_(stats, timeframe) {
+  const label = { today: 'Today', week: 'This week', '30days': 'Last 30 days', all: 'All time' }[timeframe] || 'Last 30 days';
+  if (timeframe === 'all') {
+    const visits = Math.max(0, Number(stats.visits) || 0);
+    const clicks = Math.max(0, Number(stats.link_clicks) || 0);
+    return {
+      label, visits, clicks, allTime: true, available: true,
+      top: stats.top_links?.[0]?.label || '',
+      topActivity: clicks >= visits ? 'Link clicks' : 'Profile visits',
+      topValue: Math.max(clicks, visits),
+      bestDay: null
+    };
+  }
+  const totals = { visits: 0, clicks: 0 };
+  const rows = Array.isArray(stats.daily) ? stats.daily : [];
+  const now = new Date(); now.setHours(0, 0, 0, 0);
+  const start = new Date(now);
+  if (timeframe === 'week') start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+  else start.setDate(start.getDate() - 29);
+  let bestDay = null;
+  for (const row of rows) {
+    const date = new Date(`${String(row.date || '').slice(0, 10)}T00:00:00`);
+    if (Number.isNaN(date.getTime()) || date < start || date > now) continue;
+    if (timeframe === 'today' && date.getTime() !== now.getTime()) continue;
+    const visits = Math.max(0, Number(row.visits) || 0);
+    const clicks = Math.max(0, Number(row.linkClicks ?? row.link_clicks) || 0);
+    totals.visits += visits;
+    totals.clicks += clicks;
+    if (!bestDay || visits + clicks > bestDay.visits + bestDay.clicks) bestDay = { date: row.date, visits, clicks };
+  }
+  if (!rows.length && timeframe === 'week' && Array.isArray(stats.weekly)) {
+    const weekStart = new Date(now);
+    weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
+    const key = `${weekStart.getFullYear()}-${String(weekStart.getMonth() + 1).padStart(2, '0')}-${String(weekStart.getDate()).padStart(2, '0')}`;
+    const week = stats.weekly.find(item => String(item.weekStart || '').slice(0, 10) === key);
+    if (week) {
+      totals.visits = Math.max(0, Number(week.visits) || 0);
+      totals.clicks = Math.max(0, Number(week.linkClicks ?? week.link_clicks) || 0);
+      const topActivity = totals.clicks >= totals.visits ? 'Link clicks' : 'Profile visits';
+      return { label, ...totals, allTime: false, available: true, top: '', topActivity, topValue: Math.max(totals.clicks, totals.visits), bestDay: null };
+    }
+  }
+  const topActivity = totals.clicks >= totals.visits ? 'Link clicks' : 'Profile visits';
+  return { label, ...totals, allTime: false, available: rows.length > 0, top: '', topActivity, topValue: Math.max(totals.clicks, totals.visits), bestDay };
+}
+
+function networkingScore_(stats) {
+  const contacts = stats.contact_actions || {};
+  return Math.max(0,
+    (Number(stats.visits) || 0) +
+    (Number(stats.link_clicks) || 0) * 2 +
+    (Number(stats.saves) || 0) * 5 +
+    (Number(stats.shares) || 0) * 5 +
+    (Number(stats.copies) || 0) * 2 +
+    ((Number(contacts.phone) || 0) + (Number(contacts.email) || 0) + (Number(contacts.location) || 0)) * 4
+  );
+}
+
+function networkingTier_(score) {
+  const tiers = [
+    { name: 'Newcomer', min: 0, next: 40 },
+    { name: 'Connector', min: 40, next: 120 },
+    { name: 'Community Builder', min: 120, next: 300 },
+    { name: 'Networker', min: 300, next: 700 },
+    { name: 'Super Connector', min: 700, next: null }
+  ];
+  const current = [...tiers].reverse().find(tier => score >= tier.min) || tiers[0];
+  const progress = current.next ? Math.min(1, Math.max(0, (score - current.min) / (current.next - current.min))) : 1;
+  return { ...current, progress, remaining: current.next ? Math.max(0, current.next - score) : 0 };
+}
+
+function renderNetworkingProgress_(stats) {
+  const panel = document.getElementById('analyticsProgressPanel');
+  if (!panel) return;
+  const contacts = stats.contact_actions || {};
+  const metrics = {
+    visits: Math.max(0, Number(stats.visits) || 0),
+    clicks: Math.max(0, Number(stats.link_clicks) || 0),
+    saves: Math.max(0, Number(stats.saves) || 0),
+    shares: Math.max(0, Number(stats.shares) || 0),
+    contactActions: (Number(contacts.phone) || 0) + (Number(contacts.email) || 0) + (Number(contacts.location) || 0),
+    copies: Math.max(0, Number(stats.copies) || 0)
+  };
+  const score = networkingScore_(stats);
+  const tier = networkingTier_(score);
+  const conversion = metrics.visits ? (metrics.clicks / metrics.visits) * 100 : 0;
+  const badges = [
+    { name: 'First impressions', icon: 'fa-eye', value: metrics.visits, goal: 25, label: 'profile visits' },
+    { name: 'Link magnet', icon: 'fa-arrow-pointer', value: metrics.clicks, goal: 10, label: 'link clicks' },
+    { name: 'Contact ready', icon: 'fa-address-card', value: metrics.saves, goal: 5, label: 'contact saves' },
+    { name: 'Community builder', icon: 'fa-share-nodes', value: metrics.shares, goal: 5, label: 'shares' }
+  ];
+  const peak = (Array.isArray(stats.daily) ? stats.daily : []).reduce((best, day) => {
+    const total = (Number(day.visits) || 0) + (Number(day.linkClicks ?? day.link_clicks) || 0);
+    return total > (best?.total || 0) ? { date: day.date, total } : best;
+  }, null);
+  const peakDate = peak?.date ? new Date(`${String(peak.date).slice(0, 10)}T00:00:00`) : null;
+  const peakLabel = peakDate && !Number.isNaN(peakDate.getTime()) ? peakDate.toLocaleDateString('en', { day: 'numeric', month: 'short' }) : 'No peak yet';
+  const format = value => Math.max(0, Number(value) || 0).toLocaleString();
+
+  panel.innerHTML = `<div class="analytics-score-header"><div><p class="analytics-eyebrow">Client-side progress</p><h3>Networking score</h3><p>Visits, clicks, saves, shares, copies, and contact actions contribute.</p></div><div class="analytics-score-value"><strong>${format(score)}</strong><span>points</span></div></div>
+    <div class="analytics-tier-line"><span>Current tier <strong>${escapeHtml_(tier.name)}</strong></span><span>${tier.next ? `${format(tier.remaining)} points to ${escapeHtml_(networkingTier_(tier.next).name)}` : 'Top tier reached'}</span></div>
+    <div class="analytics-score-track" role="progressbar" aria-label="Progress to next networking tier" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(tier.progress * 100)}"><i style="width:${Math.round(tier.progress * 100)}%"></i></div>
+    <div class="analytics-micro-row"><span class="analytics-micro-chip"><i class="fas fa-arrow-trend-up" aria-hidden="true"></i> Link conversion <strong>${conversion.toFixed(1)}%</strong></span><span class="analytics-micro-chip"><i class="fas fa-calendar-day" aria-hidden="true"></i> Best recent day <strong>${escapeHtml_(peakLabel)}</strong>${peak ? ` · ${format(peak.total)} actions` : ''}</span></div>
+    <div class="analytics-badges-heading"><h4>Achievement badges</h4><span>Progress from your existing stats</span></div>
+    <div class="analytics-badge-strip">${badges.map(badge => {
+      const complete = badge.value >= badge.goal;
+      const progress = Math.min(100, Math.round((badge.value / badge.goal) * 100));
+      return `<article class="analytics-badge${complete ? ' is-unlocked' : ''}" aria-label="${escapeHtml_(badge.name)}: ${format(badge.value)} of ${format(badge.goal)} ${escapeHtml_(badge.label)}"><span class="analytics-badge-icon"><i class="fas ${badge.icon}" aria-hidden="true"></i></span><span class="analytics-badge-copy"><strong>${escapeHtml_(badge.name)}</strong><small>${complete ? 'Unlocked' : `${format(badge.value)} / ${format(badge.goal)} ${escapeHtml_(badge.label)}`}</small><i class="analytics-badge-track" aria-hidden="true"><b style="width:${progress}%"></b></i></span></article>`;
+    }).join('')}</div>
+    <p class="analytics-goal-hint" id="analyticsGoalHint" aria-live="polite"></p>`;
+
+  const incomplete = badges.filter(badge => badge.value < badge.goal).sort((a, b) => (a.value / a.goal) - (b.value / b.goal));
+  const hints = [
+    incomplete.length ? `${format(Math.max(0, incomplete[0].goal - incomplete[0].value))} more ${incomplete[0].label} unlocks ${incomplete[0].name}.` : 'Every badge is unlocked. Keep your network growing.',
+    metrics.contactActions + metrics.copies ? `${format(metrics.contactActions + metrics.copies)} direct contact actions so far.` : 'A clear contact link can help turn visits into conversations.',
+    `Your current link conversion is ${conversion.toFixed(1)}%.`
+  ];
+  let hintIndex = 0;
+  const hintNode = document.getElementById('analyticsGoalHint');
+  const showHint = () => { if (hintNode) hintNode.textContent = hints[hintIndex % hints.length]; hintIndex += 1; };
+  showHint();
+  if (goalHintTimer) clearInterval(goalHintTimer);
+  goalHintTimer = setInterval(() => {
+    if (!document.getElementById('analyticsGoalHint')) {
+      clearInterval(goalHintTimer);
+      goalHintTimer = null;
+      return;
+    }
+    showHint();
+  }, 5000);
+}
+
+function updateAchievementPublisher_() {
+  if (!currentAnalyticsStats) return;
+  const timeframe = document.getElementById('achievementTimeframe')?.value || '30days';
+  const template = document.getElementById('achievementTemplate')?.value || 'minimal';
+  const aspect = document.getElementById('achievementAspect')?.value || 'square';
+  const privateMode = document.getElementById('achievementPrivate')?.checked || false;
+  const summary = shareSummary_(currentAnalyticsStats, timeframe);
+  const tier = networkingTier_(networkingScore_(currentAnalyticsStats));
+  const styleMode = document.getElementById('achievementStyle')?.value || 'profile';
+  const accentInput = document.getElementById('achievementAccent');
+  if (accentInput) accentInput.disabled = styleMode !== 'custom';
+  const lead = !summary.available
+    ? 'Daily totals are not available in the current analytics data.'
+    : summary.top
+      ? `Top link: ${summary.top}.`
+      : summary.topValue
+        ? `${summary.topActivity} led with ${summary.topValue.toLocaleString()}.`
+        : 'No tracked activity yet.';
+  const caption = privateMode
+    ? `I reached ${tier.name} tier on tccards. ${summary.label} progress, one card at a time.`
+    : summary.available
+      ? `${summary.label} on tccards: ${summary.visits.toLocaleString()} profile visits and ${summary.clicks.toLocaleString()} link clicks. ${lead} ${tier.name} tier.`
+      : `${summary.label} on tccards. ${lead} ${tier.name} tier.`;
+  const captionNode = document.getElementById('achievementCaption');
+  if (captionNode) captionNode.textContent = caption;
+  const preview = document.getElementById('achievementPreview');
+  if (preview) preview.innerHTML = buildAchievementSvg_(summary, tier, template, aspect, privateMode, styleMode, accentInput?.value);
+}
+
+function getProfileAchievementStyle_() {
+  const { base = '', accent = '' } = parseStyleParams(state.profileData?.style || '');
+  const theme = /\/light\s*$/i.test(base) ? 'light' : 'dark';
+  const backgroundColors = /^url\(/i.test(base) ? [] : (base.match(/#[\da-f]{3}(?:[\da-f]{3})?\b/gi) || []);
+  return { theme, accent: accent || backgroundColors[0] || '#38bdf8', backgroundColors };
+}
+
+function blendHex_(source, target, targetWeight) {
+  const normalize = color => {
+    const raw = String(color || '').replace('#', '');
+    const full = raw.length === 3 ? raw.split('').map(char => char + char).join('') : raw;
+    return /^[\da-f]{6}$/i.test(full) ? full : '38bdf8';
+  };
+  const from = normalize(source);
+  const to = normalize(target);
+  const channels = [0, 2, 4].map(index => {
+    const start = parseInt(from.slice(index, index + 2), 16);
+    const end = parseInt(to.slice(index, index + 2), 16);
+    return Math.round(start * (1 - targetWeight) + end * targetWeight).toString(16).padStart(2, '0');
+  });
+  return `#${channels.join('')}`;
+}
+
+function achievementPalette_(styleMode, customAccent) {
+  const profileStyle = getProfileAchievementStyle_();
+  const theme = styleMode === 'profile' ? profileStyle.theme : styleMode === 'light' ? 'light' : 'dark';
+  const neutral = theme === 'light' ? '#f8fafc' : '#0a1422';
+  const isProfileGradient = styleMode === 'profile' && profileStyle.backgroundColors.length > 1;
+  const sourceStart = isProfileGradient ? profileStyle.backgroundColors[0] : neutral;
+  const sourceEnd = isProfileGradient ? profileStyle.backgroundColors.at(-1) : (theme === 'light' ? '#eaf0f6' : '#101c2c');
+  const backgroundStart = blendHex_(sourceStart, neutral, isProfileGradient ? .82 : 0);
+  const backgroundEnd = blendHex_(sourceEnd, neutral, isProfileGradient ? .76 : 0);
+  const accent = styleMode === 'profile'
+    ? profileStyle.accent
+    : styleMode === 'custom' && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(customAccent || '')
+      ? customAccent
+      : '#38bdf8';
+  return {
+    theme,
+    backgroundStart,
+    backgroundEnd,
+    surface: theme === 'light' ? '#ffffff' : blendHex_(backgroundEnd, accent, .12),
+    surfaceAlt: theme === 'light' ? '#eef3f8' : '#142438',
+    border: theme === 'light' ? '#d6dce2' : '#263d55',
+    text: theme === 'light' ? '#172033' : '#f8fafc',
+    detail: theme === 'light' ? '#334155' : '#d9e6f5',
+    muted: theme === 'light' ? '#526174' : '#a8b8cc',
+    accent,
+    accentSoft: blendHex_(accent, theme === 'light' ? '#ffffff' : '#f8fafc', .28),
+    barBackground: theme === 'light' ? '#dbe3ec' : '#263449'
+  };
+}
+
+function buildAchievementSvg_(summary, tier, template, aspect, privateMode, styleMode = 'profile', customAccent = '') {
+  const story = aspect === 'story';
+  const width = 600, height = story ? 1067 : 600;
+  const palette = achievementPalette_(styleMode, customAccent);
+  const safeTier = escapeHtml_(tier.name);
+  const titleByTemplate = { minimal: 'Networking progress', bento: 'Your connection recap', peak: summary.allTime ? 'Networking high point' : 'Best recent day', badge: 'Achievement unlocked' };
+  const title = titleByTemplate[template] || titleByTemplate.minimal;
+  const titleY = story ? 300 : 190;
+  const tierY = story ? 480 : 310;
+  const summaryY = story ? 620 : 390;
+  const barY = story
+    ? (template === 'bento' ? 850 : 835)
+    : (template === 'bento' ? 500 : 480);
+  const footerY = height - 42;
+  const exact = privateMode
+    ? `<text x="48" y="${summaryY}" fill="${palette.accentSoft}" font-size="${story ? 24 : 18}">Sharing tier / rank only</text>`
+    : summary.available
+      ? `<text x="48" y="${summaryY}" fill="${palette.detail}" font-size="${story ? 27 : 22}">${summary.visits.toLocaleString()} profile visits</text><text x="48" y="${summaryY + (story ? 46 : 34)}" fill="${palette.detail}" font-size="${story ? 27 : 22}">${summary.clicks.toLocaleString()} link clicks</text>`
+      : `<text x="48" y="${summaryY}" fill="${palette.detail}" font-size="${story ? 23 : 18}">No daily totals available for this period</text>`;
+  const peakValue = summary.allTime ? summary.topValue : summary.bestDay ? summary.bestDay.visits + summary.bestDay.clicks : summary.topValue;
+  const peakMetricLabel = summary.allTime ? summary.topActivity : 'Visits + link clicks';
+  const peakVisits = summary.bestDay && !summary.allTime ? summary.bestDay.visits : summary.visits;
+  const peakClicks = summary.bestDay && !summary.allTime ? summary.bestDay.clicks : summary.clicks;
+  const peakCount = privateMode || !summary.available ? '' : `<text x="48" y="${summaryY + (story ? 78 : 70)}" fill="${palette.text}" font-size="${story ? 62 : 48}" font-weight="700">${peakValue.toLocaleString()}</text><text x="48" y="${summaryY + (story ? 116 : 104)}" fill="${palette.muted}" font-size="${story ? 23 : 17}">${escapeHtml_(peakMetricLabel)}</text><text x="48" y="${summaryY + (story ? 160 : 140)}" fill="${palette.detail}" font-size="${story ? 20 : 16}">${peakVisits.toLocaleString()} visits · ${peakClicks.toLocaleString()} clicks</text>`;
+  const bentoCards = template === 'bento'
+    ? (() => {
+      const cardY = story ? 650 : 350;
+      const cardHeight = story ? 150 : 120;
+      const labelY = story ? 692 : 385;
+      const valueY = story ? 755 : 435;
+      const visitValue = privateMode ? 'Tier only' : summary.visits.toLocaleString();
+      const clickValue = privateMode ? 'Tier only' : summary.clicks.toLocaleString();
+      const visitFont = visitValue.length > 8 ? (story ? 34 : 28) : (story ? 48 : 38);
+      const clickFont = clickValue.length > 8 ? (story ? 34 : 28) : (story ? 48 : 38);
+      const unavailable = !privateMode && !summary.available;
+      return `<rect x="40" y="${cardY}" width="250" height="${cardHeight}" rx="22" fill="${palette.surfaceAlt}" stroke="${palette.border}"/><rect x="310" y="${cardY}" width="250" height="${cardHeight}" rx="22" fill="${palette.surfaceAlt}" stroke="${palette.border}"/><text x="64" y="${labelY}" fill="${palette.muted}" font-size="${story ? 19 : 16}">PROFILE VISITS</text><text x="64" y="${valueY}" fill="${palette.text}" font-size="${visitFont}" font-weight="700">${unavailable ? 'No data' : escapeHtml_(visitValue)}</text><text x="334" y="${labelY}" fill="${palette.muted}" font-size="${story ? 19 : 16}">LINK CLICKS</text><text x="334" y="${valueY}" fill="${palette.text}" font-size="${clickFont}" font-weight="700">${unavailable ? 'No data' : escapeHtml_(clickValue)}</text>`;
+    })() : '';
+  const peakLine = privateMode
+    ? 'Tier milestone'
+    : summary.bestDay
+    ? `Best day · ${new Date(`${String(summary.bestDay.date).slice(0, 10)}T00:00:00`).toLocaleDateString('en', { day: 'numeric', month: 'short' })}`
+    : `Top activity · ${summary.topActivity}`;
+  const peakMark = template === 'peak' ? `<circle cx="${story ? 500 : 490}" cy="${story ? 170 : 104}" r="${story ? 64 : 54}" fill="${palette.surfaceAlt}" stroke="${palette.accent}" stroke-width="3"/><text x="${story ? 500 : 490}" y="${story ? 190 : 121}" text-anchor="middle" fill="${palette.accentSoft}" font-size="${story ? 58 : 52}">✦</text>` : '';
+  const badgeMark = template === 'badge' ? `<circle cx="300" cy="${story ? 760 : 420}" r="${story ? 108 : 62}" fill="${palette.surfaceAlt}" stroke="${palette.accent}" stroke-width="3"/><circle cx="300" cy="${story ? 760 : 420}" r="${story ? 84 : 47}" fill="none" stroke="${palette.accentSoft}" stroke-width="3"/><text x="300" y="${story ? 780 : 438}" text-anchor="middle" fill="${palette.accentSoft}" font-size="${story ? 72 : 52}">✦</text>${privateMode ? '' : summary.available ? `<text x="300" y="${story ? 910 : 515}" text-anchor="middle" fill="${palette.detail}" font-size="${story ? 20 : 17}">${summary.visits.toLocaleString()} visits · ${summary.clicks.toLocaleString()} clicks</text>` : `<text x="300" y="${story ? 910 : 515}" text-anchor="middle" fill="${palette.detail}" font-size="${story ? 20 : 17}">No period totals</text>`}` : '';
+  const backgroundAccent = `<circle cx="${story ? 520 : 520}" cy="${story ? 180 : 80}" r="${story ? 155 : 130}" fill="${palette.accent}" opacity="${palette.theme === 'light' ? '.08' : '.15'}"/>`;
+  const progress = template === 'badge' || template === 'peak' || privateMode ? '' : `<rect x="48" y="${barY}" width="504" height="${story ? 16 : 12}" rx="${story ? 8 : 6}" fill="${palette.barBackground}"/><rect x="48" y="${barY}" width="${Math.max(story ? 16 : 12, 504 * tier.progress)}" height="${story ? 16 : 12}" rx="${story ? 8 : 6}" fill="url(#a)"/><text x="48" y="${barY + (story ? 46 : 38)}" fill="${palette.detail}" font-size="${story ? 20 : 16}">${Math.round(tier.progress * 100)}% to next tier</text>`;
+  const content = template === 'bento'
+    ? bentoCards
+    : template === 'peak'
+      ? `${peakMark}<text x="48" y="${summaryY}" fill="${palette.accentSoft}" font-size="${story ? 23 : 18}">${escapeHtml_(peakLine)}</text>${peakCount}`
+      : template === 'badge'
+        ? badgeMark
+        : exact;
+  const tierSize = story ? (tier.name.length > 14 ? 54 : 66) : (tier.name.length > 14 ? 40 : 48);
+  const footerPrivacy = privateMode ? 'Tier share · exact stats hidden' : 'Built from your profile activity';
+  const titleSize = story ? 44 : 32;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml_(title)}: ${safeTier} tier"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${palette.backgroundStart}"/><stop offset="1" stop-color="${palette.backgroundEnd}"/></linearGradient><linearGradient id="a" x1="0" x2="1"><stop stop-color="${palette.accent}"/><stop offset="1" stop-color="${palette.accentSoft}"/></linearGradient></defs><rect width="${width}" height="${height}" fill="url(#g)"/>${backgroundAccent}<g font-family="Inter,Arial,sans-serif"><text x="48" y="${story ? 125 : 76}" fill="${palette.accent}" font-size="${story ? 20 : 16}" font-weight="700" letter-spacing="2">TOTAL CONNECT</text><text x="48" y="${titleY}" fill="${palette.text}" font-size="${titleSize}" font-weight="700">${escapeHtml_(title)}</text><text x="48" y="${titleY + (story ? 54 : 42)}" fill="${palette.muted}" font-size="${story ? 22 : 17}">${escapeHtml_(summary.label.toUpperCase())}</text><text x="48" y="${tierY}" fill="${palette.text}" font-size="${tierSize}" font-weight="700">${safeTier}</text>${content}${progress}<text x="48" y="${footerY}" fill="${palette.muted}" font-size="${story ? 17 : 15}">${footerPrivacy}</text><text x="552" y="${footerY}" text-anchor="end" fill="${palette.accent}" font-size="${story ? 17 : 15}">tccards.tn</text></g></svg>`;
+}
+
+async function renderAchievementPng_() {
+  const svg = document.getElementById('achievementPreview')?.querySelector('svg');
+  if (!svg) return null;
+  const source = new XMLSerializer().serializeToString(svg);
+  const url = URL.createObjectURL(new Blob([source], { type: 'image/svg+xml;charset=utf-8' }));
+  try {
+    const image = new Image();
+    await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = url; });
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width * 2; canvas.height = image.height * 2;
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+  } finally { URL.revokeObjectURL(url); }
+}
+
+function downloadAchievement_(blob) {
+  if (!blob) return;
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob); link.download = 'tccards-achievement.png';
+  link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
 async function fetchAndRenderAnalytics_() {
@@ -158,23 +560,27 @@ async function fetchAndRenderAnalytics_() {
 }
 
 function renderAnalyticsData_(stats) {
+  currentAnalyticsStats = stats;
   const format = value => (Number(value) || 0).toLocaleString();
   const contacts = stats.contact_actions || {};
   const values = {
     totalVisits: stats.visits,
     totalLinkClicks: stats.link_clicks,
     totalSaves: stats.saves,
-    totalContactActions: contacts.total,
     totalShares: stats.shares,
-    totalCopies: stats.copies
+    totalCopies: stats.copies,
+    contactPhoneCount: contacts.phone,
+    contactEmailCount: contacts.email,
+    contactLocationCount: contacts.location
   };
   Object.entries(values).forEach(([id, value]) => {
     const target = document.getElementById(id);
     if (target) target.textContent = format(value);
   });
 
-  const breakdown = document.getElementById('contactActionBreakdown');
-  if (breakdown) breakdown.textContent = `Email ${format(contacts.email)} · Phone ${format(contacts.phone)} · Location ${format(contacts.location)}`;
+  renderNetworkingProgress_(stats);
+  updateAchievementPublisher_();
+
   renderPopularLinks_(stats.top_links, format);
   if (Array.isArray(stats.daily) && stats.daily.length) renderDailyChart_(stats.daily, format);
   else renderWeeklyFallback_(stats.weekly, format);
